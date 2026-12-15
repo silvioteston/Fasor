@@ -149,6 +149,19 @@ FactorSource factorSourceFrom(const std::string& name) {
     return FactorSource::Registry;
 }
 
+std::string ClosingEdit::text() const {
+    std::string out;
+    for (const auto& c : changes) out += (out.empty() ? "" : "; ") + c.text;
+    return out;
+}
+
+std::string ClosingEdit::text(const std::vector<size_t>& energies) const {
+    ClosingEdit filtered;
+    for (const auto& c : changes)
+        if (!c.energy || std::find(energies.begin(), energies.end(), *c.energy) != energies.end()) filtered.changes.push_back(c);
+    return filtered.text();
+}
+
 std::string Closing::status() const {
     if (months == 0) return "Primeira leitura";
     if (std::isnan(consumption[kActiveEnergy])) return "Leitura inconsistente";
@@ -325,7 +338,7 @@ std::string ConsumptionLog::toCsv() const {
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_leitura;" + e.column + "_consumo";
     out += ";media_diaria;reset";
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_final_antes;" + e.column + "_inicial_depois";
-    out += ";observacao\r\n";
+    out += ";observacao;edicao\r\n";
     for (const auto& c : m_closings) {
         out += std::to_string(c.month.year) + ';' + std::to_string(c.month.month) + ';' + formatDateTime(c.at) + ';' +
                (c.manual ? "manual" : "modbus") + ';' + quoted(c.status()) + ';' +
@@ -334,7 +347,7 @@ std::string ConsumptionLog::toCsv() const {
             out += ';' + plainNumber(c.raw[k]) + ';' + plainNumber(c.consumption[k], 3);
         out += ';' + plainNumber(c.dailyAverage(), 3) + ';' + (c.restarted ? "sim" : "nao");
         for (size_t k = 0; k < kEnergies.size(); ++k) out += ';' + plainNumber(c.lastOld[k]) + ';' + plainNumber(c.firstNew[k]);
-        out += ';' + quoted(c.note) + "\r\n";
+        out += ';' + quoted(c.note) + ';' + quoted(c.edit ? "Editada em " + formatDateTime(c.edit->at).substr(0, 16) + ": " + c.edit->text() : "") + "\r\n";
     }
     return out;
 }

@@ -294,7 +294,7 @@ TEST_CASE("potência negativa persistente") {
     CHECK(adjusted.phases() == "B e C");
 }
 
-TEST_CASE("resumo mensal e exportação") {
+TEST_CASE("relatório e exportação de um medidor") {
     TempDir dir;
     std::map<std::string, std::string> errors;
     MeterService service(dir.path);
@@ -304,25 +304,11 @@ TEST_CASE("resumo mensal e exportação") {
         return service.save(0, m, errors);
     };
     const int a = add("A"), b = add("B");
-    add("C");
-    for (const auto& [id, first, second] : {std::tuple(a, 100.0, 400.0), std::tuple(b, 50.0, 150.0)}) {
-        CHECK(service.putClosing(id, closingAt({2025, 10}, "31/10/2025", first)).empty());
-        CHECK(service.putClosing(id, closingAt({2025, 11}, "30/11/2025", second)).empty());
-    }
-    const auto s = service.summary({2025, 11});
-    REQUIRE(s.rows.size() == 3);
-    CHECK(s.missing == 1);
-    CHECK(s.first == 0);
-    CHECK(s.rows[0].closing->consumption[kActiveEnergy] == 300);
-    CHECK(s.rows[2].closing == nullptr);
+    CHECK(service.putClosing(a, closingAt({2025, 10}, "31/10/2025", 100)).empty());
+    CHECK(service.putClosing(a, closingAt({2025, 11}, "30/11/2025", 400)).empty());
+    CHECK(service.find(a)->log.find({2025, 11})->consumption[kActiveEnergy] == 300);
 
     fs::path file;
-    CHECK(service.exportMonth({2025, 11}, file).empty());
-    std::ifstream in(file, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    CHECK(text.find("31/10/2025 00:00:00;100;30/11/2025 00:00:00;400;30;1;cadastro;300;10;manual;\"Normal\"") != std::string::npos);
-    CHECK(text.find("Falta registrar") != std::string::npos);
-
     const auto read = [](const fs::path& path) {
         std::ifstream stream(path, std::ios::binary);
         return std::string((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
@@ -332,13 +318,52 @@ TEST_CASE("resumo mensal e exportação") {
         for (size_t at = all.find(part); at != std::string::npos; at = all.find(part, at + 1)) ++n;
         return n;
     };
-    CHECK(service.writeReport(0, {2025, 11}, file).empty());
-    CHECK(file == dir.path / "relatorios" / "2025-11.html");
+    CHECK(service.exportLog(a, file).empty());
+    CHECK(file == dir.path / "exportados" / "A.csv");
+    CHECK(count(read(file), "\r\n") == 3); // cabeçalho e dois meses
+    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    CHECK(file == dir.path / "relatorios" / "2025-11 A.html");
     std::string html = read(file);
-    CHECK(count(html, "<section") == 3); // resumo, A e B; C não tem leitura
+    CHECK(count(html, "<section") == 1);
     CHECK(html.find("300,00 kWh") != std::string::npos);
-    CHECK(html.find("Falta registrar") != std::string::npos);
     CHECK(html.find("Gerado pelo Fasor " + appVersion()) != std::string::npos);
+    CHECK(html.find("edição manual") == std::string::npos);
+
+    // A edição de outubro altera o consumo de outubro e o de novembro.
+    CHECK(service.putClosing(a, closingAt({2025, 10}, "31/10/2025", 110)).empty());
+    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    html = read(file);
+    CHECK(html.find("290,00 kWh*") != std::string::npos);
+    CHECK(html.find("Anterior*") != std::string::npos);
+    CHECK(html.find("Atual*") == std::string::npos);
+    CHECK(html.find("energia ativa consumida de 100,000 para 110,000") != std::string::npos);
+
+    // A energia reativa fica fora do relatório, e editar só ela não marca o consumo.
+    auto reactive = closingAt({2025, 12}, "31/12/2025", 500);
+    reactive.raw[1] = 3;
+    reactive.raw[2] = 10;
+    CHECK(service.putClosing(b, reactive).empty());
+    reactive.raw[2] = 20;
+    CHECK(service.putClosing(b, reactive).empty());
+    CHECK(service.find(b)->log.find({2025, 12})->edit->text() == "energia reativa indutiva de 10,000 para 20,000");
+    CHECK(service.writeReport(b, {2025, 12}, file).empty());
+    html = read(file);
+    CHECK(html.find("eativa") == std::string::npos);
+    CHECK(html.find("ativa fornecida") == std::string::npos);
+    CHECK(html.find("*</") == std::string::npos);
+    CHECK(html.find("edição manual") == std::string::npos);
+    auto solar = service.find(b)->config;
+    solar.generation = Generation::Solar;
+    CHECK(service.save(b, solar, errors) == b);
+    CHECK(service.writeReport(b, {2025, 12}, file).empty());
+    CHECK(read(file).find("Energia ativa fornecida") != std::string::npos);
+    CHECK(service.eraseClosing(b, {2025, 12}).empty());
+
+    // Sem conexão, nada é registrado, e quem já tem leitura fica de fora.
+    const auto batch = service.registerAll({2025, 11});
+    CHECK(batch.registered == 0);
+    CHECK(batch.offline == std::vector<std::string>{"B"});
+    CHECK(service.find(b)->log.closings().empty());
 
     auto odd = service.find(a)->config;
     odd.name = "A <b>&\"";
@@ -348,8 +373,8 @@ TEST_CASE("resumo mensal e exportação") {
     CHECK(count(html, "<section") == 1);
     CHECK(html.find("<h1>A &lt;b&gt;&amp;&quot;</h1>") != std::string::npos);
 
-    CHECK(!service.eraseClosing(a, {2025, 10}).size());
-    CHECK(service.summary({2025, 11}).first == 1);
+    CHECK(service.eraseClosing(a, {2025, 10}).empty());
+    CHECK(std::isnan(service.find(a)->log.find({2025, 11})->consumption[kActiveEnergy])); // virou a primeira
 }
 
 TEST_CASE("fator de energia segue a escala do mapa") {

@@ -35,6 +35,20 @@ enum class FactorSource { Device, Registry, Typed, Included };
 const char* factorSourceName(FactorSource source);   // "medidor", "cadastro", "digitado", "incluso"
 FactorSource factorSourceFrom(const std::string& name); // cadastro, se não reconhecer
 
+// Alteração manual de uma leitura já registrada
+struct ClosingEdit {
+    LocalTime at{};
+    struct Change {
+        std::optional<size_t> energy; // índice em kEnergies; vazio se vale para todas, como o fator
+        std::string text;
+    };
+    std::vector<Change> changes;
+
+    // "energia ativa consumida de 100,000 para 120,000; fator de 1 para 40". Com energies, só o que as afeta.
+    std::string text() const;
+    std::string text(const std::vector<size_t>& energies) const;
+};
+
 // Leitura que fecha um mês. Os registradores do medidor são acumulados e não passam pela RTC.
 struct Closing {
     Month month;
@@ -47,6 +61,8 @@ struct Closing {
     EnergyValues lastOld = kNoValues;  // última leitura antes do reset ou da troca; NaN = desconhecida
     EnergyValues firstNew = kNoValues; // primeira depois; NaN = zero
     std::string note;
+
+    std::optional<ClosingEdit> edit; // preenchido pelo Store, a partir do histórico de alterações
 
     // Calculados a partir da leitura anterior, por ConsumptionLog:
     EnergyValues consumption = kNoValues; // já multiplicado pelo fator; NaN na primeira leitura

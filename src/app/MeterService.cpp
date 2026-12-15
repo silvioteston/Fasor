@@ -216,19 +216,6 @@ ClosingCheck MeterService::check(const Meter& meter, const Closing& closing) con
     return result;
 }
 
-MonthlySummary MeterService::summary(const Month& month) const {
-    MonthlySummary s;
-    s.month = month;
-    for (const auto& m : m_meters) {
-        const Closing* c = m.log.find(month);
-        s.rows.push_back({&m, c});
-        s.missing += !c;
-        if (c && std::isnan(c->consumption[kActiveEnergy])) ++s.first;
-        else if (c) s.unsure += c->minimum || c->months > 1;
-    }
-    return s;
-}
-
 BatchResult MeterService::registerAll(const Month& month) {
     BatchResult result;
     for (auto& m : m_meters) {
@@ -261,48 +248,16 @@ std::string MeterService::write(const std::filesystem::path& folder, const std::
 
 std::string MeterService::exportLog(int id, std::filesystem::path& file) const {
     const Meter* meter = find(id);
-    return meter ? write(exportDir(), fileNameFor(meter->config.name) + ".csv", meter->log.toCsv(), file) : "Medidor não encontrado";
-}
-
-std::string MeterService::exportMonth(const Month& month, std::filesystem::path& file) const {
-    const auto quoted = [](const std::string& text) {
-        std::string out = "\"";
-        for (const char c : text) {
-            if (c == '"') out += '"';
-            out += c;
-        }
-        return out + '"';
-    };
-    const auto s = summary(month);
-    std::string out = "\xEF\xBB\xBF" "ano;mes;campus;medidor;local;modelo;data_anterior;leitura_anterior;data_leitura;leitura;"
-                      "dias;fator;fator_origem;consumo_kwh;media_diaria_kwh;origem;situacao;observacao\r\n";
-    for (const auto& row : s.rows) {
-        const auto& config = row.meter->config;
-        const Closing* c = row.closing;
-        const Closing* previous = nullptr;
-        for (const auto& other : row.meter->log.closings()) if (other.month < month) previous = &other;
-        out += std::to_string(month.year) + ';' + std::to_string(month.month) + ';' + quoted(config.campus) + ';' +
-               quoted(config.name) + ';' + quoted(config.location) + ';' + quoted(config.model) + ';' +
-               (previous ? formatDateTime(previous->at) + ';' + plainNumber(previous->raw[kActiveEnergy]) : ";") + ';' +
-               (c ? formatDateTime(c->at) + ';' + plainNumber(c->raw[kActiveEnergy]) : ";") + ';' +
-               (c && c->months ? plainNumber(c->days, 1) : "") + ';' + (c ? plainNumber(c->factor, 9) + ';' + factorSourceName(c->factorSource) : ";") + ';' +
-               (c ? plainNumber(c->consumption[kActiveEnergy], 3) + ';' + plainNumber(c->dailyAverage(), 3) : ";") + ';' +
-               (c ? (c->manual ? "manual" : "modbus") : "") + ';' + quoted(c ? c->status() : "Falta registrar") + ';' +
-               quoted(c ? c->note : "") + "\r\n";
-    }
-    char name[32];
-    std::snprintf(name, sizeof(name), "%04d-%02d.csv", month.year, month.month);
-    return write(exportDir(), name, out, file);
+    return meter ? write(m_dir / "exportados", fileNameFor(meter->config.name) + ".csv", meter->log.toCsv(), file) : "Medidor não encontrado";
 }
 
 std::string MeterService::writeReport(int id, const Month& month, std::filesystem::path& file) const {
-    std::vector<const Meter*> meters;
-    for (const auto& m : m_meters) if (!id || m.id == id) meters.push_back(&m);
-    if (meters.empty()) return "Medidor não encontrado";
+    const Meter* meter = find(id);
+    if (!meter) return "Medidor não encontrado";
     char name[32];
-    std::snprintf(name, sizeof(name), "%04d-%02d", month.year, month.month);
-    return write(m_dir / "relatorios", name + (id ? " " + fileNameFor(meters.front()->config.name) : std::string()) + ".html",
-                 monthlyReport(meters, month, !id, toLocal(std::chrono::system_clock::now())), file);
+    std::snprintf(name, sizeof(name), "%04d-%02d ", month.year, month.month);
+    return write(m_dir / "relatorios", name + fileNameFor(meter->config.name) + ".html",
+                 monthlyReport(*meter, month, toLocal(std::chrono::system_clock::now())), file);
 }
 
 } // namespace fasor

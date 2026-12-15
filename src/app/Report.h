@@ -4,8 +4,8 @@
 
 namespace fasor {
 
-// Relatório mensal em HTML, sem arquivos externos, com folhas A4 prontas para imprimir.
-// Uma folha por medidor com leitura no mês. Com overview, a primeira folha lista todos.
-std::string monthlyReport(const std::vector<const Meter*>& meters, const Month& month, bool overview, LocalTime now);
+// Relatório mensal de um medidor em HTML, sem arquivos externos: uma folha A4 pronta para imprimir.
+// Sem leitura no mês, sai sem a folha.
+std::string monthlyReport(const Meter& meter, const Month& month, LocalTime now);
 
 } // namespace fasor

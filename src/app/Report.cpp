@@ -13,15 +13,15 @@ namespace {
 constexpr const char* kStyle = R"(
 :root { --ink: #16202b; --muted: #5b6875; --line: #d7dde3; --accent: #1f5fa8; --warning: #8a4b00; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #e9edf1; color: var(--ink); font: 10.5pt/1.45 "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; }
+body { margin: 0; background: #e9edf1; color: var(--ink); font: 10pt/1.4 "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; }
 .bar { position: sticky; top: 0; display: flex; gap: 16px; align-items: center; padding: 10px 24px; background: var(--ink); color: #fff; }
 .bar button { font: inherit; font-weight: 600; padding: 7px 18px; border: 0; border-radius: 5px; background: #fff; color: var(--ink); cursor: pointer; }
 .sheet { display: flex; flex-direction: column; width: 210mm; min-height: 297mm; margin: 20px auto; padding: 16mm 17mm 12mm; background: #fff; box-shadow: 0 1px 6px #0003; }
 header { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
 header b { font-size: 12pt; }
 header span, .muted, footer, dt, th { color: var(--muted); }
-h1 { margin: 16px 0 0; font-size: 20pt; line-height: 1.2; overflow-wrap: anywhere; }
-h2 { margin: 20px 0 5px; font-size: 11.5pt; }
+h1 { margin: 12px 0 0; font-size: 20pt; line-height: 1.2; overflow-wrap: anywhere; }
+h2 { margin: 15px 0 4px; font-size: 11pt; }
 p { margin: 4px 0; }
 .total { display: flex; flex-wrap: wrap; gap: 6px 44px; align-items: flex-end; margin-top: 14px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 6px; }
 .total div span { display: block; color: var(--muted); font-size: 9.5pt; }
@@ -30,28 +30,28 @@ p { margin: 4px 0; }
 .total div:first-child b { font-size: 24pt; line-height: 1.15; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { font-size: 9pt; font-weight: 600; text-align: left; vertical-align: bottom; }
-th, td { padding: 5px 8px; border-bottom: 1px solid var(--line); }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); }
 th:first-child, td:first-child { padding-left: 0; }
 td { vertical-align: top; overflow-wrap: anywhere; }
 .n { text-align: right; white-space: nowrap; }
-.group td { padding-top: 14px; font-weight: 600; }
 tr { break-inside: avoid; }
-thead { display: table-header-group; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 18px; margin: 0; }
+dl { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 16px; margin: 0; }
+.wide { grid-column: 2 / -1; }
 dd { margin: 0; overflow-wrap: anywhere; }
 .notice { margin-top: 14px; padding: 8px 12px; border-left: 3px solid var(--warning); color: var(--warning); }
-.warning { color: var(--warning); }
 svg { display: block; width: 100%; height: auto; }
 svg text { font-size: 11px; fill: var(--ink); text-anchor: middle; }
 svg .axis { fill: var(--muted); }
 footer { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); font-size: 8.5pt; }
+.footnotes { margin-top: auto; padding-top: 10px; font-size: 8.5pt; }
+.footnotes p { margin: 1px 0; }
+.footnotes + footer { margin-top: 8px; }
 .space { height: 14px; }
 @page { size: A4; margin: 14mm 15mm 12mm; }
 @media print {
   body { background: none; }
   .bar { display: none; }
-  .sheet { width: auto; min-height: 268mm; margin: 0; padding: 0; box-shadow: none; break-after: page; }
-  .sheet:last-child { break-after: auto; }
+  .sheet { width: auto; min-height: 268mm; margin: 0; padding: 0; box-shadow: none; }
 }
 )";
 
@@ -80,6 +80,34 @@ const Closing* previousOf(const Meter& m, const Month& month) {
     const Closing* found = nullptr;
     for (const auto& c : m.log.closings()) if (c.month < month) found = &c;
     return found;
+}
+
+// O faturamento usa só a energia ativa consumida. A fornecida interessa a quem tem geração própria.
+std::vector<size_t> shownEnergies(const Meter& m) {
+    if (m.config.generation == Generation::None) return {kActiveEnergy};
+    return {kActiveEnergy, kSuppliedEnergy};
+}
+
+std::string editText(const Closing* c, const std::vector<size_t>& energies) { return c && c->edit ? c->edit->text(energies) : std::string(); }
+const char* mark(bool edited) { return edited ? "*" : ""; }
+
+// O consumo sai de duas leituras: a edição de qualquer uma o altera.
+bool usesEdited(const Meter& m, const Closing& c, const std::vector<size_t>& energies) {
+    return !editText(&c, energies).empty() || (c.months && !editText(previousOf(m, c.month), energies).empty());
+}
+
+std::string footnotes(const Meter& m, const Closing& c) {
+    const auto energies = shownEnergies(m);
+    const Closing* previous = c.months ? previousOf(m, c.month) : nullptr;
+    std::string details, others;
+    for (const Closing* shown : {previous, &c})
+        if (const auto text = editText(shown, energies); !text.empty())
+            details += "<p>Leitura de " + monthTitle(shown->month) + ", editada em " + shortDateTime(shown->edit->at) + ": " + escaped(text) + ".</p>\n";
+    for (const auto& other : m.log.closings()) // as demais que entram no gráfico
+        if (&other != previous && other.month < c.month && c.month.since(other.month) <= 12 && !editText(&other, {kActiveEnergy}).empty())
+            others += (others.empty() ? "" : ", ") + formatMonth(other.month);
+    if (!others.empty()) details += "<p>No gráfico, também foram editadas as leituras de " + others + ".</p>\n";
+    return details.empty() ? "" : "<div class=\"footnotes\"><p><b>* Houve edição manual.</b> Os valores com asterisco usam leitura alterada depois do registro.</p>\n" + details + "</div>\n";
 }
 
 std::string header(const std::string& right) {
@@ -129,15 +157,15 @@ std::string chart(const Meter& m, const Month& month) {
                    number(top + radius) + "q0 -" + number(radius) + " " + number(radius) + " -" + number(radius) + "h" + number(kBar - 2 * radius) +
                    "q" + number(radius) + " 0 " + number(radius) + " " + number(radius) + "V" + number(kBase) + "z\"/>\n";
         out += "<text x=\"" + number(center) + "\" y=\"" + number(top - 6) + "\"" + (at == month ? " font-weight=\"700\"" : "") + ">" +
-               formatNumber(value, value < 100 ? 1 : 0) + (unsure ? "*" : "") + "</text>\n";
+               formatNumber(value, value < 100 ? 1 : 0) + (unsure ? "!" : "") + mark(usesEdited(m, *c, {kActiveEnergy})) + "</text>\n";
     }
     out += "</svg>\n";
-    if (marked) out += "<p class=\"muted\">* Houve reset ou acúmulo de meses: o valor não é o consumo exato daquele mês.</p>\n";
+    if (marked) out += "<p class=\"muted\">! Houve reset ou acúmulo de meses: o valor não é o consumo exato daquele mês.</p>\n";
     return out;
 }
 
-std::string row(const char* label, const std::string& value) {
-    return value.empty() ? "" : "<dt>" + std::string(label) + "</dt><dd>" + escaped(value) + "</dd>\n";
+std::string row(const char* label, const std::string& value, bool wide = false) {
+    return value.empty() ? "" : "<dt>" + std::string(label) + "</dt><dd" + (wide ? " class=\"wide\"" : "") + ">" + escaped(value) + "</dd>\n";
 }
 
 std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
@@ -148,7 +176,7 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     if (!config.location.empty()) place += (place.empty() ? "" : ", ") + config.location;
     if (!place.empty()) out += "<p class=\"muted\">" + escaped(place) + "</p>\n";
 
-    out += "<div class=\"total\"><div><span>Consumo de " + monthTitle(c.month) + "</span><b>" + consumption(c, kActiveEnergy) + "</b></div>";
+    out += "<div class=\"total\"><div><span>Consumo de " + monthTitle(c.month) + "</span><b>" + consumption(c, kActiveEnergy) + mark(usesEdited(m, c, {kActiveEnergy})) + "</b></div>";
     if (previous) {
         out += "<div><span>Período</span><b>" + formatDate(previous->at) + " a " + formatDate(c.at) + "</b></div>";
         out += "<div><span>Duração</span><b>" + formatNumber(c.days, 0) + (std::lround(c.days) == 1 ? " dia" : " dias") + "</b></div>";
@@ -162,10 +190,11 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     if (c.factorChanged) notice("O fator mudou em relação à leitura anterior. O novo vale para todo o período.");
     if (const auto warning = m.suppliedWarning(c); !warning.empty()) notice(escaped(warning) + ".");
 
-    out += "<h2>Leituras do medidor</h2>\n<table><thead><tr><th>Energia</th><th class=\"n\">Anterior" +
-           (previous ? "<br>" + shortDateTime(previous->at) : std::string()) + "</th><th class=\"n\">Atual<br>" + shortDateTime(c.at) +
-           "</th><th class=\"n\">Fator</th><th class=\"n\">Consumo</th></tr></thead><tbody>\n";
-    for (size_t k = 0; k < kEnergies.size(); ++k) {
+    const auto energies = shownEnergies(m);
+    out += "<h2>Leituras do medidor</h2>\n<table><thead><tr><th>Energia</th><th class=\"n\">Anterior" + std::string(mark(!editText(previous, energies).empty())) +
+           (previous ? "<br>" + shortDateTime(previous->at) : std::string()) + "</th><th class=\"n\">Atual" + mark(!editText(&c, energies).empty()) + "<br>" + shortDateTime(c.at) +
+           "</th><th class=\"n\">Fator</th><th class=\"n\">Consumo" + mark(usesEdited(m, c, energies)) + "</th></tr></thead><tbody>\n";
+    for (const size_t k : energies) {
         if (std::isnan(c.raw[k])) continue;
         out += "<tr><td>" + std::string(kEnergies[k].name) + "</td><td class=\"n\">" + (previous ? reading(previous->raw[k]) : "--") +
                "</td><td class=\"n\">" + reading(c.raw[k]) + "</td><td class=\"n\">" + plainNumber(c.factor, 4) + "</td><td class=\"n\">" +
@@ -192,48 +221,20 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     }
     std::string model = config.model;
     if (m.map && model.find(m.map->brand) == std::string::npos) model = m.map->brand + " " + model;
-    out += "<h2>Medidor e leitura</h2>\n<dl>\n" + row("Modelo", model) + row("Fator", factor) +
-           row("Origem da leitura", c.manual ? "Digitada" : "Lida do medidor por Modbus TCP") + row("Situação", c.status()) +
-           row("Observação", c.note) + "</dl>\n";
-    return out + footer(now) + "</section>\n";
-}
-
-std::string overviewSheet(const std::vector<const Meter*>& meters, const Month& month, LocalTime now) {
-    std::string out = "<section class=\"sheet\">\n" + header("Todos os medidores") + "<h1>Consumo de " + monthTitle(month) + "</h1>\n";
-    const auto missing = std::count_if(meters.begin(), meters.end(), [&](const Meter* m) { return !m->log.find(month); });
-    out += "<p class=\"muted\">" + std::to_string(meters.size()) + (meters.size() == 1 ? " medidor" : " medidores") +
-           (missing ? ", " + std::to_string(missing) + " sem leitura neste mês" : "") + "</p><div class=\"space\"></div>\n";
-    out += "<table><thead><tr><th>Medidor</th><th class=\"n\">Leitura<br>anterior</th><th class=\"n\">Leitura<br>atual</th><th class=\"n\">Dias</th>"
-           "<th class=\"n\">Consumo</th><th>Situação</th></tr></thead><tbody>\n";
-    const std::string* campus = nullptr;
-    for (const auto* m : meters) {
-        const Closing* c = m->log.find(month);
-        const Closing* previous = previousOf(*m, month);
-        if (!campus || *campus != m->config.campus) {
-            campus = &m->config.campus;
-            out += "<tr class=\"group\"><td colspan=\"6\">" + (campus->empty() ? "Sem campus" : escaped(*campus)) + "</td></tr>\n";
-        }
-        const bool attention = !c || c->minimum || c->months > 1 || !m->suppliedWarning(*c).empty();
-        const std::string status = !c ? "Falta registrar" : !m->suppliedWarning(*c).empty() ? "Conferir: possível TC invertido" : c->status();
-        out += "<tr><td>" + escaped(m->config.name) + (m->config.location.empty() ? "" : "<br><span class=\"muted\">" + escaped(m->config.location) + "</span>") +
-               "</td><td class=\"n\">" + (previous ? reading(previous->raw[kActiveEnergy]) : "--") + "</td><td class=\"n\">" +
-               (c ? reading(c->raw[kActiveEnergy]) : "--") + "</td><td class=\"n\">" + (c && c->months ? formatNumber(c->days, 0) : "--") +
-               "</td><td class=\"n\"><b>" + (c ? consumption(*c, kActiveEnergy) : "--") + "</b></td><td" + (attention ? " class=\"warning\"" : "") + ">" +
-               escaped(status) + "</td></tr>\n";
-    }
-    return out + "</tbody></table>\n" + footer(now) + "</section>\n";
+    out += "<h2>Medidor e leitura</h2>\n<dl>\n" + row("Modelo", model) + row("Situação", c.status()) + row("Fator", factor, true) +
+           row("Origem da leitura", std::string(c.manual ? "Digitada" : "Lida do medidor por Modbus TCP") + (editText(&c, energies).empty() ? "" : ", editada depois do registro"), true) +
+           row("Observação", c.note, true) + "</dl>\n";
+    return out + footnotes(m, c) + footer(now) + "</section>\n";
 }
 
 } // namespace
 
-std::string monthlyReport(const std::vector<const Meter*>& meters, const Month& month, bool overview, LocalTime now) {
-    const std::string title = "Consumo de " + monthTitle(month) + (!overview && meters.size() == 1 ? ", " + meters.front()->config.name : "");
+std::string monthlyReport(const Meter& meter, const Month& month, LocalTime now) {
+    const std::string title = "Consumo de " + monthTitle(month) + ", " + meter.config.name;
     std::string out = "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<title>" + escaped(title) + "</title>\n<style>" +
                       kStyle + "</style>\n</head>\n<body>\n<div class=\"bar\"><button onclick=\"print()\">Imprimir</button>"
                       "<span>Para salvar em PDF, escolha \"Salvar como PDF\" na impressora.</span></div>\n";
-    if (overview) out += overviewSheet(meters, month, now);
-    for (const auto* m : meters)
-        if (const Closing* c = m->log.find(month)) out += meterSheet(*m, *c, now);
+    if (const Closing* c = meter.log.find(month)) out += meterSheet(meter, *c, now);
     return out + "</body>\n</html>\n";
 }
 

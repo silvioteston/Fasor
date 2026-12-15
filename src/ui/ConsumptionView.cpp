@@ -153,14 +153,16 @@ void App::drawConsumption(const Meter& meter) {
             rightText(c.months ? formatNumber(c.consumption[energy] / c.days, 2).c_str() : "--");
             ImGui::TableNextColumn();
             std::string status = c.status();
-            if (c.manual) status += ", digitada";
+            if (c.edit) status += ", editada";
+            else if (c.manual) status += ", digitada";
             if (c.factorSource == FactorSource::Typed || c.factorSource == FactorSource::Registry) status += std::string(", fator ") + (c.factorSource == FactorSource::Typed ? "digitado" : "do cadastro");
             const auto supplied = meter.suppliedWarning(c);
             if (!supplied.empty()) status = "Possível TC invertido. " + supplied;
             ImGui::PushStyleColor(ImGuiCol_Text, c.minimum || c.months > 1 || !supplied.empty() ? color::warning : color::muted);
             ImGui::TextUnformatted(status.c_str());
             ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", status.c_str());
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", (c.edit ? status + "\nEditada em " + formatDateTime(c.edit->at).substr(0, 16) + ": " + c.edit->text() : status).c_str());
             ImGui::TableNextColumn();
             ImGui::PushID(c.month.month);
             if (ImGui::SmallButton("Relatório")) {

@@ -140,7 +140,6 @@ add_library(fasor_ui STATIC
     src/ui/MeterForm.cpp
     src/ui/MeterList.cpp
     src/ui/MonthlyChart.cpp
-    src/ui/MonthlyView.cpp
     src/ui/Theme.cpp
     src/ui/Window.cpp
 )

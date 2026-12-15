@@ -44,10 +44,9 @@ private:
         bool opening = false;
     };
 
-    void drawNavigation();
+    void drawHeader();
     void drawList();
-    void drawReminder();
-    void drawMonthly();
+    void drawPending();
     void drawDetail(const Meter& meter);
     void drawLive(const Meter& meter, const MeterSnapshot& snapshot);
     void drawConsumption(const Meter& meter);
@@ -65,8 +64,7 @@ private:
     std::filesystem::path m_dir;
     bool m_openAbout = false;
     bool m_aboutCopied = false;
-    bool m_monthly = false; // tela de fechamento mensal, em vez da lista
-    int m_selected = 0;     // medidor em detalhe; 0 = lista ou fechamento
+    int m_selected = 0;     // medidor em detalhe; 0 = lista
     bool m_showConsumption = false; // abre o detalhe já na aba Consumo
     Form m_form;
     ClosingForm m_closing;
@@ -74,9 +72,10 @@ private:
     int m_year = 0;    // ano do gráfico de consumo
     std::string m_reportError;
     int m_energy = 0;  // índice em kEnergies
-    Month m_month;     // mês da tela de fechamento
-    std::string m_monthlyMessage;
-    bool m_monthlyFailed = false;
+    // "Registrar pendentes" espera, até esta hora, a leitura nova de quem tem intervalo longo
+    std::optional<std::chrono::steady_clock::time_point> m_batchUntil;
+    std::string m_batchMessage;
+    bool m_batchFailed = false;
     bool m_exit = false;
 };
 

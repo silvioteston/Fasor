@@ -126,6 +126,45 @@ TEST_CASE("correções e exclusões guardam a leitura anterior") {
     CHECK(store.log(id).closings().empty());
 }
 
+TEST_CASE("marca de edição manual") {
+    Folder dir;
+    const Month month{2025, 10};
+    int id = 0;
+    const auto edit = [&](Store& store) { return store.log(id).find(month)->edit; };
+    {
+        Store store(dir.path);
+        id = store.insertMeter(meter("A"));
+        auto c = reading(month, "31/10/2025", 100);
+        CHECK(!store.putClosing(id, c).find(month)->edit);
+        c.note = "só a observação";
+        CHECK(!store.putClosing(id, c).find(month)->edit);
+        c.raw[0] = 120;
+        c.manual = true;
+        const auto log = store.putClosing(id, c);
+        REQUIRE(log.find(month)->edit);
+        CHECK(log.find(month)->edit->text() == "energia ativa consumida de 100,000 para 120,000");
+        c.raw[0] = 130; // compara com a do medidor, e não com a edição anterior
+        c.factor = 80;
+        CHECK(store.putClosing(id, c).find(month)->edit->text() == "energia ativa consumida de 100,000 para 130,000; fator de 40 para 80");
+        CHECK(store.putClosing(id, reading({2025, 11}, "30/11/2025", 150)).find(month)->edit); // outro mês não apaga a marca
+        CHECK(!store.log(id).find({2025, 11})->edit);
+        CHECK(store.log(id).toCsv().find(": energia ativa consumida de 100,000 para 130,000; fator de 40 para 80\"") != std::string::npos);
+    }
+    Store store(dir.path);
+    CHECK(edit(store));
+
+    auto back = reading(month, "31/10/2025", 100);
+    back.manual = true;
+    store.putClosing(id, back);
+    CHECK(!edit(store)); // voltou ao que o medidor informou
+    store.eraseClosing(id, month); // excluir e digitar outra não escapa da marca
+    back.raw[0] = 90;
+    store.putClosing(id, back);
+    CHECK(edit(store));
+    store.putClosing(id, reading(month, "01/11/2025 08:00:00", 101));
+    CHECK(!edit(store)); // lida de novo do medidor
+}
+
 TEST_CASE("alteração recusada não muda o banco") {
     Folder dir;
     Store store(dir.path);

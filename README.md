@@ -23,8 +23,8 @@ O Fasor só lê: nunca grava no medidor. Requer OpenGL 3.0.
 A RTC e a RTP são as programadas no próprio medidor. As do cadastro só valem se ele não tiver nada programado, e nesse
 caso o app avisa.
 
-O intervalo entre leituras vai de 1 segundo a 1 hora, e o padrão é 10 segundos. Com um medidor aberto em detalhe, ou
-no fechamento mensal, o Fasor lê no mínimo a cada 30 segundos.
+O intervalo entre leituras vai de 1 segundo a 1 hora, e o padrão é 10 segundos. Com um medidor aberto em detalhe, o
+Fasor lê no mínimo a cada 30 segundos.
 
 Se uma fase fica com potência negativa por mais de dois minutos, o Fasor avisa que o TC pode estar invertido. Se a
 instalação tem geração, informe no cadastro: com solar, o aviso só vale à noite; com gerador ou bateria, não há aviso.
@@ -43,16 +43,20 @@ Antes de usar o consumo de um modelo não testado, compare as tensões, as corre
 
 ### Consumo mensal
 
-1. Uma vez por mês, abra **Fechamento mensal** e clique em **Registrar todos online**. A primeira leitura de cada
-   medidor é o ponto de partida; o consumo aparece a partir da segunda.
-2. Quem não respondeu, ou teve algo fora do normal, fica listado. Clique no medidor para conferir ou digitar a leitura.
-3. **Relatório** abre no navegador um resumo do mês e uma folha A4 por medidor, com as leituras, o consumo, o gráfico
-   dos últimos 12 meses e a versão do Fasor. Dali dá para imprimir ou salvar em PDF. Na aba **Consumo** do medidor, cada
-   mês tem o seu. Os arquivos ficam na pasta `relatorios`.
-4. **Exportar CSV** grava o mês com todos os medidores, na pasta `exportados`. Na aba **Consumo**, grava todos os meses
-   daquele medidor. O arquivo abre no Excel.
+1. Nos primeiros dias do mês, clique em **Registrar pendentes**, na tela principal. O botão aparece até o dia 15, enquanto
+   faltar alguma leitura do mês anterior. A primeira leitura de cada medidor é o ponto de partida; o consumo aparece a
+   partir da segunda.
+2. Quem não respondeu, ou teve algo fora do normal, continua como **Falta registrar** na última coluna da lista. Clique
+   no medidor para conferir ou digitar a leitura, na aba **Consumo**.
+3. Na mesma aba, o **Relatório** de cada mês abre no navegador uma folha A4 com as leituras, o consumo, o gráfico dos
+   últimos 12 meses e a versão do Fasor. Só traz a energia ativa consumida, usada para faturar, e a fornecida, se o
+   cadastro informar geração própria. Dali dá para imprimir ou salvar em PDF. Os arquivos ficam na pasta `relatorios`.
+4. **Exportar CSV** grava todos os meses do medidor na pasta `exportados`. O arquivo abre no Excel.
 
 Ao corrigir ou excluir uma leitura, a anterior fica guardada e aparece quando você abre a leitura daquele mês.
+
+Uma leitura alterada depois do registro fica marcada como **editada**. No relatório, os valores que dependem dela levam um
+asterisco, e o rodapé informa a data da edição e o que mudou. Mudar só a observação não conta como edição.
 
 Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
 fica exato; sem ela, é o mínimo.

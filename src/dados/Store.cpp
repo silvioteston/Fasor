@@ -1,5 +1,6 @@
 #include "dados/Store.h"
 
+#include "app/Format.h"
 #include "app/Paths.h"
 
 #include <algorithm>
@@ -164,6 +165,47 @@ bool sameReading(const Closing& a, const Closing& b) {
            a.restarted == b.restarted && a.note == b.note;
 }
 
+// O que mudou nos números de uma leitura. A observação não conta.
+std::vector<ClosingEdit::Change> differences(const Closing& a, const Closing& b) {
+    std::vector<ClosingEdit::Change> changes;
+    for (size_t k = 0; k < kEnergies.size(); ++k) {
+        std::string name = kEnergies[k].name;
+        name[0] = 'e'; // no meio da frase
+        if (plainNumber(a.raw[k]) != plainNumber(b.raw[k]))
+            changes.push_back({k, name + " de " + formatNumber(a.raw[k], 3) + " para " + formatNumber(b.raw[k], 3)});
+        if (a.restarted && b.restarted &&
+            (plainNumber(a.lastOld[k]) != plainNumber(b.lastOld[k]) || plainNumber(a.firstNew[k]) != plainNumber(b.firstNew[k])))
+            changes.push_back({k, "leituras do reset ou da troca de " + name});
+    }
+    if (plainNumber(a.factor, 9) != plainNumber(b.factor, 9))
+        changes.push_back({{}, "fator de " + plainNumber(a.factor, 9) + " para " + plainNumber(b.factor, 9)});
+    if (a.at != b.at) changes.push_back({{}, "data da leitura de " + formatDateTime(a.at) + " para " + formatDateTime(b.at)});
+    if (a.restarted != b.restarted) changes.push_back({{}, b.restarted ? "reset ou troca informado" : "reset ou troca desmarcado"});
+    return changes;
+}
+
+// changes vem da mais nova para a mais antiga. A referência é o que o medidor informou; se tudo foi digitado, o primeiro registro.
+std::optional<ClosingEdit> editOf(const Closing& current, const std::vector<ClosingChange>& changes) {
+    if (changes.empty()) return std::nullopt;
+    const Closing* original = &changes.back().before;
+    for (const auto& c : changes)
+        if (!c.before.manual) {
+            original = &c.before;
+            break;
+        }
+    if (!current.manual && current.at != original->at) return std::nullopt; // foi lida de novo do medidor
+    ClosingEdit edit;
+    edit.changes = differences(*original, current);
+    if (edit.changes.empty()) return std::nullopt;
+    const Closing* after = &current;
+    for (const auto& c : changes) {
+        edit.at = c.at;
+        if (!differences(c.before, *after).empty()) break;
+        after = &c.before;
+    }
+    return edit;
+}
+
 } // namespace
 
 Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
@@ -290,6 +332,14 @@ ConsumptionLog Store::log(int id) {
     s.bind(id);
     std::vector<Closing> closings;
     while (s.step()) closings.push_back(readClosing(s));
+    Statement altered(m_db, "SELECT DISTINCT ano, mes FROM leituras_anteriores WHERE medidor = ?");
+    altered.bind(id);
+    while (altered.step()) {
+        Month month;
+        month.year = static_cast<int>(altered.integer());
+        month.month = static_cast<int>(altered.integer());
+        for (auto& c : closings) if (c.month == month) c.edit = editOf(c, closingChanges(id, month));
+    }
     return ConsumptionLog(std::move(closings));
 }
 
@@ -320,6 +370,7 @@ ConsumptionLog Store::putClosing(int id, const Closing& closing) {
     auto after = before;
     after.put(closing);
     writeLog(id, before, after);
+    after = log(id); // com a marca de edição
     t.commit();
     return after;
 }
@@ -330,6 +381,7 @@ ConsumptionLog Store::eraseClosing(int id, const Month& month) {
     auto after = before;
     after.erase(month);
     writeLog(id, before, after);
+    after = log(id); // com a marca de edição
     t.commit();
     return after;
 }

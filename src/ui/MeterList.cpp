@@ -2,6 +2,7 @@
 #include "ui/App.h"
 #include "ui/Theme.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -26,7 +27,68 @@ std::string summary(const std::vector<MeterSnapshot>& snapshots) {
     return text;
 }
 
+std::string joined(const std::vector<std::string>& items, const char* separator) {
+    std::string text;
+    for (const auto& item : items) text += (text.empty() ? "" : separator) + item;
+    return text;
+}
+
+LocalTime localNow() { return toLocal(std::chrono::system_clock::now()); }
+
+// O último mês completo: o corrente ainda não tem consumo para mostrar.
+Month lastMonth() { return monthOf(localNow()).plus(-1); }
+
 } // namespace
+
+// Leituras que faltam do último mês. Só até o dia 15: depois, uma leitura de agora não serve mais para ele.
+void App::drawPending() {
+    const auto month = lastMonth();
+    std::vector<const Meter*> pending;
+    for (const auto& m : m_service->meters()) if (!m.log.find(month)) pending.push_back(&m);
+
+    if (pending.empty() || closingMonth(localNow()) != month) {
+        m_batchUntil.reset();
+    } else {
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
+        ImGui::TextUnformatted(("Consumo de " + std::string(monthName(month.month)) + " de " + std::to_string(month.year) + ": " +
+                                (pending.size() == 1 ? "falta 1 leitura" : "faltam " + std::to_string(pending.size()) + " leituras") + " de " +
+                                std::to_string(m_service->meters().size()) + ".").c_str());
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_batchUntil.has_value());
+        const auto now = std::chrono::steady_clock::now();
+        if (button(m_batchUntil ? "Lendo..." : "Registrar pendentes")) {
+            m_batchUntil = now + std::chrono::seconds(10);
+            m_batchMessage.clear();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Lê e registra os medidores online. O que tiver alguma suspeita fica para você conferir");
+        ImGui::EndDisabled();
+    }
+
+    if (m_batchUntil) {
+        const auto now = std::chrono::steady_clock::now();
+        const bool waiting = std::any_of(pending.begin(), pending.end(), [&](const Meter* m) {
+            m->keepFresh();
+            const auto s = m->snapshot();
+            return s.state == MeterState::Connecting || (s.state == MeterState::Online && now - s.lastAt > kFreshAge);
+        });
+        if (!waiting || now >= *m_batchUntil) {
+            m_batchUntil.reset();
+            const auto r = m_service->registerAll(month);
+            m_batchFailed = !r.review.empty() || !r.offline.empty() || !r.fallback.empty();
+            m_batchMessage = r.registered == 1 ? "1 leitura registrada." : std::to_string(r.registered) + " leituras registradas.";
+            if (!r.fallback.empty()) m_batchMessage += "\nRegistrados com a RTC do cadastro, por não haver uma no medidor: " + joined(r.fallback, ", ") + ".";
+            if (!r.offline.empty()) m_batchMessage += "\nSem resposta: " + joined(r.offline, ", ") + ".";
+            if (!r.review.empty()) m_batchMessage += "\nClique no medidor para conferir e registrar:\n  " + joined(r.review, "\n  ");
+        }
+    }
+    if (!m_batchMessage.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, m_batchFailed ? color::warning : color::good);
+        ImGui::TextWrapped("%s", m_batchMessage.c_str());
+        ImGui::PopStyleColor();
+    }
+}
 
 void App::drawList() {
     const auto& meters = m_service->meters();
@@ -35,7 +97,7 @@ void App::drawList() {
 
     if (!meters.empty()) {
         mutedText(summary(snapshots).c_str());
-        drawReminder();
+        drawPending();
     }
 
     for (const auto* list : {&m_service->mapErrors(), &m_service->notices()})
@@ -52,18 +114,24 @@ void App::drawList() {
         return;
     }
 
-    constexpr int kColumns = 9;
-    const bool narrow = ImGui::GetContentRegionAvail().x < px(1000);
+    const auto month = lastMonth();
+    const std::string monthLabel = std::string(monthName(month.month)) + " de " + std::to_string(month.year);
+    const std::string consumptionHeader = "Consumo " + std::string(monthName(month.month)).substr(0, 3) + ".";
+    constexpr int kColumns = 10;
+    // Na janela estreita, o nome do medidor tem preferência sobre as colunas secundárias.
+    const float width = ImGui::GetContentRegionAvail().x;
+    const auto from = [&](float minimum) { return width < px(minimum) ? ImGuiTableColumnFlags_Disabled : ImGuiTableColumnFlags_None; };
     if (!ImGui::BeginTable("medidores", kColumns,
                            ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_PadOuterX))
         return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Medidor", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-    ImGui::TableSetupColumn("Local", ImGuiTableColumnFlags_WidthStretch | (narrow ? ImGuiTableColumnFlags_Disabled : 0), 1.0f);
+    ImGui::TableSetupColumn("Local", ImGuiTableColumnFlags_WidthStretch | from(1120), 1.0f);
     ImGui::TableSetupColumn("Situação", ImGuiTableColumnFlags_WidthFixed, px(120));
-    const char* numeric[] = {"Tensão A", "Tensão B", "Tensão C", "Potência", "FP", "Leitura"};
-    const float widths[] = {78, 78, 78, 100, 46, 78};
-    for (int i = 0; i < 6; ++i) ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed, px(widths[i]));
+    const char* numeric[] = {"Tensão A", "Tensão B", "Tensão C", "Potência", "FP", "Leitura", consumptionHeader.c_str()};
+    const float widths[] = {74, 74, 74, 96, 44, 72, 112};
+    for (int i = 0; i < 7; ++i)
+        ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed | (i == 4 || i == 5 ? from(1000) : 0), px(widths[i]));
 
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
     for (int i = 0; i < kColumns; ++i) {
@@ -73,12 +141,14 @@ void App::drawList() {
         else rightText(ImGui::TableGetColumnName(i));
         ImGui::PopStyleColor();
     }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Consumo de %s, em kWh", monthLabel.c_str());
 
     const std::string* campus = nullptr;
     const auto now = std::chrono::steady_clock::now();
     for (size_t i = 0; i < meters.size(); ++i) {
         const auto& m = meters[i];
         const auto& s = snapshots[i];
+        const Closing* closing = m.log.find(month);
         if (!campus || *campus != m.config.campus) {
             campus = &m.config.campus;
             ImGui::TableNextRow();
@@ -92,7 +162,8 @@ void App::drawList() {
         ImGui::PushID(m.id);
         if (ImGui::Selectable("##abrir", false, ImGuiSelectableFlags_SpanAllColumns)) {
             m_selected = m.id;
-            m_showConsumption = false;
+            m_showConsumption = !closing; // pendente: já vai para onde se registra
+            m_batchMessage.clear();
         }
         ImGui::PopID();
         const auto polarity = m.polarityWarning(s);
@@ -125,6 +196,15 @@ void App::drawList() {
         ImGui::TableNextColumn();
         rightText(s.last ? formatAge(now - s.lastAt).c_str() : "--");
         if (stale) ImGui::PopStyleColor();
+
+        ImGui::TableNextColumn();
+        const double consumption = closing ? closing->consumption[kActiveEnergy] : kNoValue;
+        const auto supplied = closing ? m.suppliedWarning(*closing) : std::string();
+        const bool attention = !closing || closing->minimum || closing->months > 1 || !supplied.empty();
+        ImGui::PushStyleColor(ImGuiCol_Text, attention ? color::warning : std::isnan(consumption) ? color::muted : color::text);
+        rightText(!closing ? "Falta registrar" : std::isnan(consumption) ? "1ª leitura" : (formatNumber(consumption, 2) + " kWh").c_str());
+        ImGui::PopStyleColor();
+        if (closing && ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", (supplied.empty() ? closing->status() : supplied).c_str(), closing->edit ? "\nLeitura editada" : "");
     }
     ImGui::EndTable();
 }

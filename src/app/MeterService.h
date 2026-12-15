@@ -15,7 +15,7 @@ struct MapEntry {
     std::shared_ptr<const RegisterMap> map;
 };
 
-// Idade máxima da leitura enquanto o medidor está em detalhe ou no fechamento, mesmo com intervalo maior
+// Idade máxima da leitura com o medidor em detalhe ou ao registrar os pendentes, mesmo com intervalo maior
 inline constexpr std::chrono::seconds kFreshAge{30};
 
 struct Meter {
@@ -36,20 +36,6 @@ struct Meter {
     // Suspeita de TC invertido, ou vazio: pela potência das fases agora e pela energia fornecida no mês.
     std::string polarityWarning(const MeterSnapshot& snapshot) const;
     std::string suppliedWarning(const Closing& closing) const;
-};
-
-// Situação de um medidor no fechamento de um mês
-struct MonthlyRow {
-    const Meter* meter = nullptr;
-    const Closing* closing = nullptr; // nulo se falta registrar
-};
-
-struct MonthlySummary {
-    Month month;
-    std::vector<MonthlyRow> rows; // na ordem dos medidores
-    int missing = 0;              // sem leitura no mês
-    int first = 0;                // com leitura, mas sem consumo: é a primeira
-    int unsure = 0;               // com consumo mínimo ou de vários meses
 };
 
 struct BatchResult {
@@ -84,15 +70,12 @@ public:
     std::vector<ClosingChange> closingChanges(int id, const Month& month);
     // Erros e avisos de uma leitura antes de registrar, inclusive a suspeita de TC invertido.
     ClosingCheck check(const Meter& meter, const Closing& closing) const;
-    MonthlySummary summary(const Month& month) const;
     // Registra os medidores online que ainda não têm leitura no mês. O que gera qualquer
     // aviso ou erro fica de fora, para ser conferido individualmente.
     BatchResult registerAll(const Month& month);
-    // Gravam na pasta exportados: AAAA-MM.csv, com todos os medidores, e <medidor>.csv, com todos os meses.
-    std::filesystem::path exportDir() const { return m_dir / "exportados"; }
-    std::string exportMonth(const Month& month, std::filesystem::path& file) const;
+    // Grava todos os meses do medidor na pasta exportados.
     std::string exportLog(int id, std::filesystem::path& file) const;
-    // Grava o relatório para impressão na pasta relatorios. id = 0: todos os medidores, com a folha de resumo.
+    // Grava o relatório para impressão na pasta relatorios.
     std::string writeReport(int id, const Month& month, std::filesystem::path& file) const;
 
 private:

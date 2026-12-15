@@ -51,12 +51,15 @@ fasor/
   consumo = (final antes - anterior) + (atual - inicial depois). Sem a final, o consumo é marcado como mínimo.
 - Avisos: meses acumulados, fator alterado, consumo zero ou muito fora da média diária dos meses anteriores.
 - A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída. A versão anterior fica guardada.
+- Leitura alterada depois do registro é marcada como editada, com asterisco e nota de rodapé no relatório. A comparação é
+  com o que o medidor informou; ler de novo do medidor, ou voltar ao valor dele, tira a marca.
 - Suspeita de TC invertido: fase com potência negativa persistente, ou energia fornecida sem geração no cadastro.
 - Mês de referência: até o dia 15, sugere o mês anterior; depois, o corrente. O usuário pode mudar.
 - Gráfico por mês, com o ano anterior ao lado.
-- Fechamento mensal: todos os medidores, com registro em lote e exportação. O que gera aviso fica fora do lote,
-  para ser conferido.
-- Relatório mensal em HTML, aberto no navegador para imprimir ou salvar em PDF: resumo e uma folha A4 por medidor.
+- A lista de medidores mostra o consumo do último mês completo, ou que falta registrar.
+- Registro em lote dos pendentes, do dia 1º ao 15. O que gera aviso fica fora do lote, para ser conferido.
+- Relatório mensal por medidor, em HTML, aberto no navegador para imprimir ou salvar em PDF: uma folha A4. Só a energia
+  ativa consumida, e a fornecida se houver geração própria. As reativas ficam no app e no CSV.
 
 ### Datalog
 O uso é analisar uma instalação por algum tempo, e não monitorar tudo o tempo todo.

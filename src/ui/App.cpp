@@ -28,9 +28,8 @@ void App::frame() {
         const Meter* selected = m_service->find(m_selected);
         if (selected) drawDetail(*selected);
         else {
-            drawNavigation();
-            if (m_monthly) drawMonthly();
-            else drawList();
+            drawHeader();
+            drawList();
         }
         drawForm();
         drawClosingForm();
@@ -39,37 +38,15 @@ void App::frame() {
     ImGui::End();
 }
 
-void App::drawNavigation() {
-    const auto tab = [&](const char* label, bool active) {
-        ImGui::PushStyleColor(ImGuiCol_Text, active ? color::text : color::muted);
-        ImGui::PushStyleColor(ImGuiCol_Button, {0, 0, 0, 0});
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.25f);
-        const bool pressed = ImGui::Button(label);
-        ImGui::PopFont();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor(2);
-        if (active) {
-            const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddRectFilled({a.x + px(8), b.y - px(2)}, {b.x - px(8), b.y}, ImGui::GetColorU32(color::accent));
-        }
-        return pressed;
-    };
-    if (tab("Medidores", !m_monthly)) m_monthly = false;
-    ImGui::SameLine();
-    ImGui::BeginDisabled(m_service->meters().empty());
-    if (tab("Fechamento mensal", m_monthly)) m_monthly = true;
-    ImGui::EndDisabled();
-    if (m_service->meters().empty()) m_monthly = false;
+void App::drawHeader() {
+    title("Medidores");
+    const char* add = "Novo medidor";
     const char* about = "Sobre";
     const float aboutX = ImGui::GetContentRegionMax().x - buttonWidth(about);
-    if (!m_monthly) {
-        const char* add = "Novo medidor";
-        ImGui::SameLine(aboutX - ImGui::GetStyle().ItemSpacing.x - buttonWidth(add));
-        ImGui::BeginDisabled(m_service->maps().empty());
-        if (button(add, ButtonKind::Primary)) openForm(nullptr);
-        ImGui::EndDisabled();
-    }
+    ImGui::SameLine(aboutX - ImGui::GetStyle().ItemSpacing.x - buttonWidth(add));
+    ImGui::BeginDisabled(m_service->maps().empty());
+    if (button(add, ButtonKind::Primary)) openForm(nullptr);
+    ImGui::EndDisabled();
     ImGui::SameLine(aboutX);
     if (button(about)) m_openAbout = true;
     ImGui::Spacing();
