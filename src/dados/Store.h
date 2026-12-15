@@ -15,6 +15,17 @@ struct StoredMeter {
     ConsumptionLog log;
 };
 
+struct StoredInterval {
+    MemoryInterval interval;  // do secundário
+    double rtc = 0, rtp = 0;  // NaN nos baixados antes da versão 3 do banco
+};
+
+// Inícios do primeiro e do último intervalo guardados. Vazio se não há nenhum.
+struct MemoryRange {
+    std::optional<LocalTime> first, last;
+    std::optional<LocalTime> lastComplete; // com todas as grandezas
+};
+
 // Como uma leitura estava antes de ser corrigida ou excluída
 struct ClosingChange {
     LocalTime at{};
@@ -42,8 +53,11 @@ public:
     ConsumptionLog eraseClosing(int id, int readingId);
     std::vector<ClosingChange> closingChanges(int readingId); // da mais nova para a mais antiga
 
-    // Guarda o que foi baixado da memória de massa, no lugar do que já houver dos mesmos intervalos.
-    void putMemory(int id, const std::vector<MemoryInterval>& intervals);
+    // Guarda o que foi baixado da memória de massa, no lugar do que já houver dos mesmos intervalos. rtc e rtp são
+    // as do medidor ao baixar.
+    void putMemory(int id, const std::vector<MemoryInterval>& intervals, double rtc, double rtp);
+    std::vector<StoredInterval> memory(int id, LocalTime from, LocalTime to); // sem to
+    MemoryRange memoryRange(int id);
 
     // O que o usuário precisa saber sobre a abertura: importação, falha na cópia de segurança
     const std::vector<std::string>& notices() const { return m_notices; }

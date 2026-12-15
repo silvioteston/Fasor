@@ -17,8 +17,6 @@ public:
         LocalTime clock{};  // relógio do medidor
         double energy = 0;  // Wh no secundário desde o início do intervalo de 15 minutos em curso
     };
-    // Grandezas da memória de massa
-    enum class Quantity : uint8_t { VoltageA = 0x00, ActiveEnergy = 0x06 };
     static constexpr int kIntervalsPerDay = 288; // de 5 minutos
 
     explicit CckClient(uint8_t address) : m_address(address) {}
@@ -26,8 +24,8 @@ public:
     NetStatus readNow(Now& now);
     // Primeiro dia guardado na memória de massa, que inclui o dia de hoje.
     NetStatus readFirstDay(std::chrono::local_days& first);
-    // Um valor bruto por intervalo, a partir de 00:00. No dia corrente, só os intervalos já fechados.
-    NetStatus readDay(std::chrono::local_days day, Quantity quantity, std::vector<uint16_t>& values);
+    // Um valor bruto por intervalo, a partir de 00:00. code é um dos de kMemoryValues. No dia corrente, só os intervalos já fechados.
+    NetStatus readDay(std::chrono::local_days day, uint8_t code, std::vector<uint16_t>& values);
 
     // Quadro completo de um pedido. Público para os testes.
     static std::vector<uint8_t> frame(uint8_t address, uint8_t command, std::span<const uint8_t> data);

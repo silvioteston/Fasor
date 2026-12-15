@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kVersion = 2; // ao mudar as tabelas, acrescentar um passo em Store::Store
+constexpr int kVersion = 3; // ao mudar as tabelas, acrescentar um passo em Store::Store
 constexpr size_t kBackups = 10;
 
 // Versão 1: não mudar, porque há bancos criados com ela. As colunas de energia seguem kEnergies. STRICT impede gravar texto em coluna de número.
@@ -126,12 +126,38 @@ UPDATE leituras SET tipo = 'abertura', reset = 0, ano = ano + (mes = 12), mes = 
     WHERE id IN (SELECT min(id) FROM leituras GROUP BY medidor);
 )";
 
+// Versão 3: as demais grandezas da memória de massa, vazias se só se baixou o necessário para uma leitura, e as
+// relações que valiam ao baixar.
+constexpr const char* kVersion3 = R"(
+ALTER TABLE memoria_massa ADD COLUMN rtc REAL;
+ALTER TABLE memoria_massa ADD COLUMN rtp REAL;
+ALTER TABLE memoria_massa ADD COLUMN tensao_b REAL;
+ALTER TABLE memoria_massa ADD COLUMN tensao_c REAL;
+ALTER TABLE memoria_massa ADD COLUMN corrente_a REAL;
+ALTER TABLE memoria_massa ADD COLUMN corrente_b REAL;
+ALTER TABLE memoria_massa ADD COLUMN corrente_c REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_tensao_a REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_tensao_b REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_tensao_c REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_corrente_a REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_corrente_b REAL;
+ALTER TABLE memoria_massa ADD COLUMN dht_corrente_c REAL;
+ALTER TABLE memoria_massa ADD COLUMN reativa_1_varh REAL;
+ALTER TABLE memoria_massa ADD COLUMN reativa_2_varh REAL;
+)";
+
 constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria";
 
 std::string closingColumns() {
     std::string text = "tipo, ano, mes, lida_em, origem, fator, fator_origem, reset, observacao";
     for (const auto& e : kEnergies)
         for (const char* part : {"_leitura", "_final_antes", "_inicial_depois"}) text += std::string(", ") + e.column + part;
+    return text;
+}
+
+std::string memoryColumns() {
+    std::string text;
+    for (const auto& v : kMemoryValues) text += std::string(text.empty() ? "" : ", ") + v.column;
     return text;
 }
 
@@ -282,6 +308,7 @@ Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
     Transaction t(m_db); // tudo ou nada: se falhar, a próxima abertura tenta de novo
     if (version < 1) m_db.run(kVersion1);
     if (version < 2) m_db.run(kVersion2);
+    if (version < 3) m_db.run(kVersion3);
     if (version == 0) importLegacy();
     m_db.run("PRAGMA user_version = " + std::to_string(kVersion));
     t.commit();
@@ -464,12 +491,45 @@ ConsumptionLog Store::eraseClosing(int id, int readingId) {
     return after;
 }
 
-void Store::putMemory(int id, const std::vector<MemoryInterval>& intervals) {
+void Store::putMemory(int id, const std::vector<MemoryInterval>& intervals, double rtc, double rtp) {
+    const auto columns = "medidor, inicio, rtc, rtp, " + memoryColumns();
+    std::string update = "rtc = coalesce(excluded.rtc, rtc), rtp = coalesce(excluded.rtp, rtp)"; // sem apagar o que já há e não veio desta vez
+    for (const auto& v : kMemoryValues) update += std::string(", ") + v.column + " = coalesce(excluded." + v.column + ", " + v.column + ")";
+    const auto sql = "INSERT INTO memoria_massa (" + columns + ") VALUES (" + placeholders(columns) + ") ON CONFLICT DO UPDATE SET " + update;
     Transaction t(m_db);
-    for (const auto& i : intervals)
-        Statement(m_db, "INSERT OR REPLACE INTO memoria_massa (medidor, inicio, energia_wh, tensao_a) VALUES (?, ?, ?, ?)")
-            .bind(id).bind(isoDateTime(i.start)).bind(i.energy).bind(i.voltage).run();
+    for (const auto& i : intervals) {
+        Statement s(m_db, sql);
+        s.bind(id).bind(isoDateTime(i.start)).bind(rtc).bind(rtp);
+        for (const double value : i.values) s.bind(value);
+        s.run();
+    }
     t.commit();
+}
+
+std::vector<StoredInterval> Store::memory(int id, LocalTime from, LocalTime to) {
+    Statement s(m_db, "SELECT inicio, rtc, rtp, " + memoryColumns() + " FROM memoria_massa WHERE medidor = ? AND inicio >= ? AND inicio < ? ORDER BY inicio");
+    s.bind(id).bind(isoDateTime(from)).bind(isoDateTime(to));
+    std::vector<StoredInterval> found;
+    while (s.step()) {
+        StoredInterval i;
+        i.interval.start = fromIso(s.text());
+        i.rtc = s.number();
+        i.rtp = s.number();
+        for (double& value : i.interval.values) value = s.number();
+        found.push_back(i);
+    }
+    return found;
+}
+
+MemoryRange Store::memoryRange(int id) {
+    Statement s(m_db, "SELECT count(*), min(inicio), max(inicio), count(tensao_b), max(CASE WHEN tensao_b IS NOT NULL THEN inicio END) FROM memoria_massa WHERE medidor = ?");
+    s.bind(id);
+    MemoryRange range;
+    if (!s.step() || s.integer() == 0) return range;
+    range.first = fromIso(s.text());
+    range.last = fromIso(s.text());
+    if (s.integer() > 0) range.lastComplete = fromIso(s.text());
+    return range;
 }
 
 std::vector<ClosingChange> Store::closingChanges(int readingId) {

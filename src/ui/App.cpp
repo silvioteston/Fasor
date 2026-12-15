@@ -25,6 +25,7 @@ void App::frame() {
     if (!m_service) {
         drawFatal();
     } else {
+        m_service->update();
         const Meter* selected = m_service->find(m_selected);
         if (selected) drawDetail(*selected);
         else {

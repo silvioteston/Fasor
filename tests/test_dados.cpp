@@ -289,7 +289,7 @@ TEST_CASE("banco da versão 1 é convertido, com uma cópia antes") {
     CHECK(log.closings()[1].edit->text() == "energia ativa consumida de 105,000 para 110,000");
     CHECK(!log.closings()[0].edit);
     CHECK(log.closings()[2].consumption[0] == 40);
-    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-2.db"));
+    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-3.db"));
     CHECK(store.notices().empty());
     CHECK(store.meters()[0].config.memoryPort == 5003);
     CHECK(Store(dir.path).log(3).closings().size() == 3); // só converte uma vez
@@ -323,14 +323,30 @@ TEST_CASE("memória de massa: origem da leitura e intervalos guardados") {
     CHECK(log.closings()[1].consumption[0] == 2800);
 
     const auto start = parseDateTime("01/12/2025").value();
-    store.putMemory(id, {{start, 10, 220}, {start + MassMemory::kStep, 12.5, 220}});
-    store.putMemory(id, {{start + MassMemory::kStep, 13, 221}}); // baixado de novo: substitui
-    Database db(dir.path / "fasor.db");
-    Statement s(db, "SELECT count(*), sum(energia_wh), max(inicio) FROM memoria_massa");
-    REQUIRE(s.step());
-    CHECK(s.integer() == 2);
-    CHECK(s.number() == 23);
-    CHECK(s.text() == "2025-12-01 00:05:00");
+    const auto interval = [](LocalTime at, double energy, double voltage) {
+        MemoryInterval i;
+        i.start = at;
+        i[MemoryValue::Energy] = energy;
+        i[MemoryValue::VoltageA] = voltage;
+        return i;
+    };
+    CHECK(!store.memoryRange(id).first);
+    store.putMemory(id, {interval(start, 10, 220), interval(start + MassMemory::kStep, 12.5, 220)}, 80, 1);
+    auto complete = interval(start + MassMemory::kStep, 13, 221);
+    complete.values.fill(5);
+    CHECK(!store.memoryRange(id).lastComplete);
+    store.putMemory(id, {complete}, 80, 1);
+    store.putMemory(id, {interval(start + MassMemory::kStep, 14, 222)}, kNoValue, 1); // de novo, só para uma leitura
+    const auto stored = store.memory(id, start, start + std::chrono::days(1));
+    REQUIRE(stored.size() == 2);
+    CHECK(stored[0].rtc == 80);
+    CHECK(std::isnan(stored[0].interval[MemoryValue::CurrentB]));
+    CHECK(stored[1].interval[MemoryValue::Energy] == 14);
+    CHECK(stored[1].interval[MemoryValue::CurrentB] == 5); // o que já havia continua
+    CHECK(stored[1].rtc == 80);
+    CHECK(store.memory(id, start, start + MassMemory::kStep).size() == 1);
+    CHECK(store.memoryRange(id).first == start);
+    CHECK(store.memoryRange(id).lastComplete == start + MassMemory::kStep);
 }
 
 TEST_CASE("alteração recusada não muda o banco") {

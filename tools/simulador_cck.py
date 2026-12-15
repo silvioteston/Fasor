@@ -7,6 +7,7 @@ propósito, sem ler mapas/cck.yaml: assim um erro no mapa aparece nos testes.
   python tools/simulador_cck.py --porta 5020
   python tools/simulador_cck.py --tensao 235        tensão crítica em 380/220
   python tools/simulador_cck.py --modo mudo         aceita a conexão e não responde
+  python tools/simulador_cck.py --curva --rtc 20 --porta-memoria 5003   carga que varia com a hora, para ver os gráficos
   python tools/simulador_cck.py --porta-memoria 5003   responde também à memória de massa, com carga constante.
                                                        Use também --rtc: sem ela, a energia não cabe no protocolo
 """
@@ -24,13 +25,14 @@ FLOATS = 64  # 128 registradores; o firmware antigo só tem os 61 primeiros
 
 
 class Medidor:
-    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado, invertido, kwh=12345.678901, relogio=0, falha=None):
+    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado, invertido, kwh=12345.678901, relogio=0, falha=None, curva=False):
         self.programado = programado
         self.tensao, self.corrente = tensao, corrente
         self.rtc, self.rtp, self.fixo = rtc, rtp, fixo
         self.kwh = kwh
         self.relogio = datetime.timedelta(minutes=relogio)
         self.falha = falha  # (início, fim) do trecho sem registro
+        self.curva = curva  # a memória de massa segue um dia de trabalho, em vez de carga constante
         self.invertido = invertido
         self.fornecida = 54321.0 if self.invertido else 0.0
         self.kvarh = 2345.678901
@@ -89,6 +91,32 @@ class Medidor:
         """Consumo médio no secundário, em 0,1 Wh, que é a unidade da memória de massa."""
         w = self.tensao * self.corrente * (0.92 + 0.99 * 0.9 * 0.95 + 1.01 * 1.1 * 0.90) / (self.rtc * self.rtp)
         return round(w * segundos / 360)
+
+    def carga(self, instante):
+        """Fração da corrente nominal no instante, sempre a mesma para o mesmo instante."""
+        if not self.curva:
+            return 1.0
+        hora = instante.hour + instante.minute / 60
+        util = instante.weekday() < 5
+        dia = math.exp(-((hora - 10.5) / 2.2) ** 2) + 0.9 * math.exp(-((hora - 15.5) / 2.6) ** 2)
+        return (0.15 + (0.8 if util else 0.15) * dia) * random.Random(instante.isoformat()).uniform(0.9, 1.1)
+
+    def intervalo(self, grandeza, instante):
+        """Valor bruto de uma grandeza da memória de massa no intervalo de 5 minutos."""
+        carga = self.carga(instante)
+        sorte = random.Random(f"{grandeza} {instante.isoformat()}").uniform(-1, 1) if self.curva else 0
+        if grandeza == 0x06:
+            return round(self.consumo(300) * carga)
+        if grandeza in (0x07, 0x08):
+            return round(self.consumo(300) * carga * 0.4) if grandeza == 0x08 else 0
+        if grandeza <= 0x02:
+            queda = 5 * carga if self.curva else 0
+            return round((self.tensao * (1.0, 0.99, 1.01)[grandeza] - queda + sorte) * 100 / self.rtp)
+        if grandeza <= 0x05:
+            return round(self.corrente * (1.0, 0.9, 1.1)[grandeza - 3] * carga * (1 + 0.03 * sorte) * 100 / self.rtc)
+        if grandeza <= 0x0E:
+            return round((2.1 + 0.1 * (grandeza - 0x0C) + 0.2 * sorte) * 100)
+        return round((8.1 + 0.1 * (grandeza - 0x0F) + 0.8 * sorte) * 100)
 
     def bytes(self):
         saida = bytearray()
@@ -182,7 +210,7 @@ class ConexaoMemoria(Conexao):
                     for i in range(quantidade):
                         inicio = dia + datetime.timedelta(minutes=5 * i)
                         falhou = medidor.falha and medidor.falha[0] <= inicio < medidor.falha[1]
-                        valores.append(0 if falhou else medidor.consumo(300) if dados[7] == 6 else 22000)
+                        valores.append(0 if falhou else medidor.intervalo(dados[7], inicio))
                     resposta = dados[:5] + struct.pack("<H", quantidade) + dados[7:8] + struct.pack(f"<{quantidade}H", *valores)
                 else:
                     return
@@ -212,6 +240,7 @@ def main():
     a.add_argument("--kwh", type=float, default=12345.678901, help="energia acumulada no início, no primário")
     a.add_argument("--porta-memoria", type=int, help="porta da memória de massa; 0 = escolhe uma livre")
     a.add_argument("--relogio", type=float, default=0, help="minutos que o relógio do medidor está adiantado")
+    a.add_argument("--curva", action="store_true", help="na memória de massa, carga que varia com a hora e o dia da semana")
     a.add_argument("--falha", nargs=2, type=datetime.datetime.fromisoformat, metavar=("INICIO", "FIM"),
                    help="trecho sem registro na memória de massa, como 2026-12-14T08:00")
     a.add_argument("--quedas", type=int, default=0, help="quantas vezes a memória de massa derruba a conexão antes de responder")
@@ -220,7 +249,7 @@ def main():
 
     with Servidor((args.host, args.porta), Conexao) as servidor:
         servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao,
-                                   args.tc_invertido, args.kwh, args.relogio, args.falha)
+                                   args.tc_invertido, args.kwh, args.relogio, args.falha, args.curva)
         servidor.modo, servidor.ocupado = args.modo, args.ocupado
         print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", end="", flush=True)
         if args.porta_memoria is not None:

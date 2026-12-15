@@ -3,6 +3,7 @@
 #include "app/MeterService.h"
 
 #include <array>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
@@ -46,12 +47,27 @@ private:
         bool opening = false;
     };
 
+    // Aba Histórico: o período e os dados dele, relidos do banco quando algo muda
+    struct History {
+        int meterId = 0;
+        int revision = -1;
+        int days = 1;              // 1, 7 ou 30
+        std::chrono::local_days last{}; // último dia mostrado
+        int quantity = 0;
+        std::vector<MemoryInterval> intervals;
+        MemoryRange range;
+        std::string error;
+        bool loaded = false;
+        bool fit = true;           // volta o gráfico ao período inteiro
+    };
+
     void drawHeader();
     void drawList();
     void drawPending();
     void drawDetail(const Meter& meter);
     void drawLive(const Meter& meter, const MeterSnapshot& snapshot);
     void drawConsumption(const Meter& meter);
+    void drawHistory(const Meter& meter);
     void drawForm();
     void drawRemoval(const Meter& meter);
     void drawClosingForm();
@@ -69,6 +85,7 @@ private:
     int m_selected = 0;     // medidor em detalhe; 0 = lista
     bool m_showConsumption = false; // abre o detalhe já na aba Consumo
     Form m_form;
+    History m_history;
     ClosingForm m_closing;
     std::string m_removalError;
     int m_year = 0;    // ano do gráfico de consumo

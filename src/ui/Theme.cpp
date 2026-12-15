@@ -68,6 +68,7 @@ void applyTheme(float scale) {
     c[ImGuiCol_TableHeaderBg] = panel;
     c[ImGuiCol_TableBorderLight] = c[ImGuiCol_TableBorderStrong] = line;
     c[ImGuiCol_NavCursor] = color::accent;
+    c[ImGuiCol_PlotHistogram] = color::accent; // barra de progresso
     c[ImGuiCol_ModalWindowDimBg] = {0, 0, 0, 0.55f};
 
     s.ScaleAllSizes(scale);

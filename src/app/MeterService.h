@@ -2,6 +2,7 @@
 
 #include "app/Config.h"
 #include "cck/MemoryDownload.h"
+#include "cck/MemoryStats.h"
 #include "dados/Store.h"
 #include "medidor/MeterWorker.h"
 
@@ -57,6 +58,16 @@ struct MemoryReading {
     std::string gaps;                // falhas no período, para constar na observação
 };
 
+inline constexpr double kIntervalsPerHour = std::chrono::hours(1) / MassMemory::kStep; // de energia para potência média
+
+// Download do histórico de um medidor
+struct HistoryStatus {
+    bool running = false;
+    bool busy = false; // está baixando o de outro medidor
+    float progress = 0;
+    std::string message, error;
+};
+
 // Medidores cadastrados, seus leitores e o histórico deles. Usar só na thread da interface.
 class MeterService {
 public:
@@ -87,6 +98,17 @@ public:
     std::string startMemory(int id, LocalTime from);
     void stopMemory();
     MemoryReading memoryReading(LocalTime at);
+    // Histórico: baixa todas as grandezas, do último dia que está no banco até agora, e guarda dia a dia. Segue
+    // mesmo fora da tela. Chamar update a cada quadro.
+    void update();
+    std::string startHistory(int id);
+    void stopHistory(); // o que já veio fica guardado
+    HistoryStatus historyStatus(int id) const;
+    int historyRevision() const { return m_historyRevision; } // muda quando o banco recebe dados
+    // O que está no banco, no primário: kWh, kVArh, V e A. Sem registro = NaN. Lançam std::runtime_error.
+    std::vector<MemoryInterval> memory(const Meter& meter, LocalTime from, LocalTime to);
+    MemoryRange memoryRange(int id);
+    std::string exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file);
     // Registra os medidores online com o mês pendente. O que gera qualquer
     // aviso ou erro fica de fora, para ser conferido individualmente.
     BatchResult registerAll(const Month& month);
@@ -100,10 +122,18 @@ private:
         int meterId = 0;
         std::unique_ptr<MemoryDownload> download;
         std::optional<Closing> counter; // acumulador lido junto com o relógio do medidor
-        bool resumed = false, stored = false;
+        bool resumed = false;
         std::string error, storeError, ratioWarning;
     };
 
+    struct HistorySession {
+        int meterId = 0;
+        std::unique_ptr<MemoryDownload> download; // nulo depois de terminar
+        float progress = 0;
+        std::string message, error, storeError;
+    };
+
+    std::string storeMemory(const Meter& meter, const std::vector<MemoryInterval>& intervals);
     std::string write(const std::filesystem::path& folder, const std::string& name, const std::string& text, std::filesystem::path& file) const;
     void loadMaps();
     void start(Meter& meter);
@@ -118,6 +148,8 @@ private:
     std::vector<Meter> m_meters;
     std::vector<std::unique_ptr<MeterWorker>> m_retired;
     MemorySession m_memory;
+    HistorySession m_history;
+    int m_historyRevision = 0;
     std::vector<std::unique_ptr<MemoryDownload>> m_stoppedDownloads;
 };
 

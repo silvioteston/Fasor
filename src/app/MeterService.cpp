@@ -93,6 +93,7 @@ MeterService::~MeterService() {
     // Pede a parada de todos antes de esperar por cada um.
     for (auto& m : m_meters) if (m.worker) m.worker->stop();
     stopMemory();
+    stopHistory();
 }
 
 void MeterService::loadMaps() {
@@ -130,6 +131,7 @@ std::string MeterService::startMemory(int id, LocalTime from) {
     stopMemory();
     const Meter* meter = find(id);
     if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    if (m_history.meterId == id && m_history.download) return "Aguarde: o histórico deste medidor está sendo baixado";
     if (meter->worker) meter->worker->setPaused(true);
     m_memory.meterId = id;
     m_memory.download = std::make_unique<MemoryDownload>(meter->config.host, static_cast<uint16_t>(meter->config.memoryPort),
@@ -162,14 +164,6 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
     if (!s.resumed && meter->worker) meter->worker->setPaused(false);
     s.resumed = true;
     if (!status.result) return out; // message traz o motivo
-    if (!s.stored) {
-        s.stored = true;
-        try {
-            m_store.putMemory(s.meterId, status.result->intervals);
-        } catch (const std::exception& e) {
-            s.storeError = std::string("A memória de massa foi lida, mas não ficou guardada: ") + e.what();
-        }
-    }
     // O acumulador vem por Modbus, logo depois do tempo real: é dele que se desconta o consumo guardado.
     if (!s.counter && s.error.empty()) {
         const auto snapshot = meter->snapshot();
@@ -177,6 +171,7 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
         if (snapshot.state == MeterState::Online && delay >= delay.zero() && delay < kMemoryWait) {
             s.counter = meter->liveClosing();
             s.ratioWarning = ratioWarning(snapshot.last->rtc, snapshot.last->rtp);
+            s.storeError = storeMemory(*meter, status.result->intervals);
         } else if (std::chrono::steady_clock::now() - status.result->readAt > kMemoryWait) {
             s.error = "O medidor não respondeu por Modbus a tempo. Tente de novo";
         }
@@ -220,7 +215,94 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
     return out;
 }
 
+std::string MeterService::storeMemory(const Meter& meter, const std::vector<MemoryInterval>& intervals) {
+    // Só guarda as relações que o próprio medidor informou. As do cadastro podem ser corrigidas depois.
+    const auto last = meter.snapshot().last;
+    const auto known = [](const TransformerRatio& r) { return r.fromDevice() ? r.value : kNoValue; };
+    try {
+        m_store.putMemory(meter.id, intervals, last ? known(last->rtc) : kNoValue, last ? known(last->rtp) : kNoValue);
+        ++m_historyRevision;
+        return {};
+    } catch (const std::exception& e) {
+        return std::string("O que veio da memória do medidor não ficou guardado: ") + e.what();
+    }
+}
+
+std::string MeterService::startHistory(int id) {
+    const Meter* meter = find(id);
+    if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    if (m_history.download) return "Já há um histórico sendo baixado";
+    if (!meter->snapshot().last) return "O medidor ainda não respondeu";
+    LocalTime from{}; // o que o medidor não tem mais é pulado
+    try {
+        if (const auto range = m_store.memoryRange(id); range.lastComplete) from = *range.lastComplete;
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    if (meter->worker) meter->worker->setPaused(true);
+    m_history = {};
+    m_history.meterId = id;
+    m_history.download = std::make_unique<MemoryDownload>(meter->config.host, static_cast<uint16_t>(meter->config.memoryPort),
+                                                          static_cast<uint8_t>(meter->config.unit), from, MemoryDownload::Purpose::History);
+    return {};
+}
+
+void MeterService::stopHistory() {
+    if (!m_history.download) return;
+    update(); // guarda os dias que já chegaram
+    if (!m_history.download) return;
+    if (const Meter* meter = find(m_history.meterId); meter && meter->worker) meter->worker->setPaused(false);
+    m_history.download->stop();
+    m_stoppedDownloads.push_back(std::move(m_history.download));
+    m_history = {};
+}
+
+void MeterService::update() {
+    std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
+    auto& h = m_history;
+    if (!h.download) return;
+    const Meter* meter = find(h.meterId);
+    const auto status = h.download->status(); // antes de takeDays: se já terminou, não falta nenhum dia
+    h.message = status.message;
+    if (status.total) h.progress = static_cast<float>(status.done) / static_cast<float>(status.total);
+    if (const auto days = h.download->takeDays(); meter && !days.empty())
+        if (auto error = storeMemory(*meter, days); !error.empty()) h.storeError = std::move(error);
+    if (status.running) return;
+    h.error = !h.storeError.empty() ? h.storeError : status.failed ? status.message : "";
+    h.message.clear();
+    if (meter && meter->worker) meter->worker->setPaused(false);
+    h.download.reset(); // já terminou: não espera
+}
+
+HistoryStatus MeterService::historyStatus(int id) const {
+    if (m_history.meterId != id) return {false, m_history.download != nullptr, 0, {}, {}};
+    return {m_history.download != nullptr, false, m_history.progress, m_history.message, m_history.error};
+}
+
+MemoryRange MeterService::memoryRange(int id) { return m_store.memoryRange(id); }
+
+std::vector<MemoryInterval> MeterService::memory(const Meter& meter, LocalTime from, LocalTime to) {
+    const auto last = meter.snapshot().last;
+    const double rtc = last ? last->rtc.value : parseRatio(meter.config.rtc).value_or(1);
+    const double rtp = last ? last->rtp.value : parseRatio(meter.config.rtp).value_or(1);
+    std::vector<MemoryInterval> out;
+    for (auto& stored : m_store.memory(meter.id, from, to)) {
+        const double i = std::isnan(stored.rtc) ? rtc : stored.rtc, v = std::isnan(stored.rtp) ? rtp : stored.rtp;
+        auto& interval = stored.interval;
+        if (interval.missing()) { // vazio no gráfico, e não zero
+            interval.values.fill(kNoValue);
+        } else {
+            for (const auto value : {MemoryValue::Energy, MemoryValue::Reactive1, MemoryValue::Reactive2}) interval[value] *= i * v / 1000;
+            for (const auto value : {MemoryValue::VoltageA, MemoryValue::VoltageB, MemoryValue::VoltageC}) interval[value] *= v;
+            for (const auto value : {MemoryValue::CurrentA, MemoryValue::CurrentB, MemoryValue::CurrentC}) interval[value] *= i;
+        }
+        out.push_back(interval);
+    }
+    return out;
+}
+
 void MeterService::retire(Meter& meter) {
+    if (m_history.meterId == meter.id) stopHistory();
     std::erase_if(m_retired, [](const auto& w) { return w->finished(); });
     if (!meter.worker) return;
     meter.worker->stop();
@@ -351,6 +433,32 @@ std::string MeterService::write(const std::filesystem::path& folder, const std::
 std::string MeterService::exportLog(int id, std::filesystem::path& file) const {
     const Meter* meter = find(id);
     return meter ? write(m_dir / "exportados", fileNameFor(meter->config.name) + ".csv", meter->log.toCsv(), file) : "Medidor não encontrado";
+}
+
+std::string MeterService::exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file) {
+    const Meter* meter = find(id);
+    if (!meter) return "Medidor não encontrado";
+    std::string text = "\xEF\xBB\xBF" "data_hora;energia_kwh;demanda_kw";
+    for (size_t v = 1; v < kMemoryValues.size(); ++v) {
+        const std::string column = kMemoryValues[v].column;
+        text += ";" + (v < static_cast<size_t>(MemoryValue::Reactive1) ? column : column.substr(0, 9) + "_kvarh");
+    }
+    text += "\r\n";
+    try {
+        for (const auto& i : memory(*meter, from, to)) {
+            const double energy = i[MemoryValue::Energy];
+            text += formatDateTime(i.start) + ";" + plainNumber(energy, 4) + ";" + plainNumber(energy * kIntervalsPerHour, 3);
+            for (size_t v = 1; v < kMemoryValues.size(); ++v) text += ";" + plainNumber(i.values[v], 4);
+            text += "\r\n";
+        }
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    const auto day = [](LocalTime at) { // para ordenar na pasta
+        const auto t = formatDate(at);
+        return t.substr(6, 4) + "-" + t.substr(3, 2) + "-" + t.substr(0, 2);
+    };
+    return write(m_dir / "exportados", fileNameFor(meter->config.name) + " " + day(from) + " a " + day(to - std::chrono::days(1)) + ".csv", text, file);
 }
 
 std::string MeterService::writeReport(int id, int readingId, std::filesystem::path& file) const {

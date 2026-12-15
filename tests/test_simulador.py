@@ -220,6 +220,31 @@ class TesteMemoriaDeMassa(unittest.TestCase):
         r = self.conferir(self.atras(hours=1), "--ocupado", "1")
         self.assertNotIn("Aviso", r.stderr)
 
+    def historico(self, dias, *args):
+        with Simulador("--rtc", "40", "--porta-memoria", "0", *args) as sim:
+            r = subprocess.run([MONITOR, "historico", sim.memoria, str(dias)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        total = list(map(int, re.search(r"intervalos (\d+), sem registro (\d+), saltos (\d+)", r.stdout).groups()))
+        return total, dict(re.findall(r"^(\w+) ([\d.]+)$", r.stdout, re.M))
+
+    def test_historico_com_todas_as_grandezas(self):
+        falha = self.atras(days=1).replace(hour=0, minute=40)
+        fim = falha + datetime.timedelta(minutes=45)
+        agora = datetime.datetime.now()
+        (intervalos, sem_registro, saltos), valores = self.historico(2, "--falha", falha.isoformat(), fim.isoformat())
+        self.assertAlmostEqual(intervalos, 2 * 288 + (agora.hour * 60 + agora.minute) // 5, delta=3)
+        self.assertEqual((sem_registro, saltos), (9, 0))
+        self.assertAlmostEqual(float(valores.pop("energia_wh")), self.W / 40 / 12, delta=0.1)
+        self.assertEqual({k: float(v) for k, v in valores.items()}, {
+            "tensao_a": 220, "tensao_b": 217.8, "tensao_c": 222.2, "corrente_a": 2.5, "corrente_b": 2.25, "corrente_c": 2.75,
+            "dht_tensao_a": 2.1, "dht_tensao_b": 2.2, "dht_tensao_c": 2.3, "dht_corrente_a": 8.1, "dht_corrente_b": 8.2, "dht_corrente_c": 8.3,
+            "reativa_1_varh": 0, "reativa_2_varh": 50.7})
+
+    def test_historico_comeca_no_primeiro_dia_do_medidor(self):
+        (intervalos, _, saltos), _ = self.historico(60, "--quedas", "1")
+        self.assertGreaterEqual(intervalos, 34 * 288)
+        self.assertEqual(saltos, 0)
+
     def test_recusa_o_que_o_medidor_nao_tem(self):
         r, _ = self.consultar(self.atras(days=40))
         self.assertEqual(r.returncode, 2)

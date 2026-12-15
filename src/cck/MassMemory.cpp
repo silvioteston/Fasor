@@ -6,7 +6,7 @@ namespace fasor {
 
 double MassMemory::energySince(LocalTime at) const {
     double wh = pending;
-    for (const auto& i : intervals) if (i.start >= at) wh += i.energy;
+    for (const auto& i : intervals) if (i.start >= at) wh += i[MemoryValue::Energy];
     return wh / 1000;
 }
 

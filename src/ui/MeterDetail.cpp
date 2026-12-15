@@ -100,6 +100,10 @@ void App::drawDetail(const Meter& meter) {
                       ? ("Leitura " + age + ", resposta em " + std::to_string(s.last->responseMs) + " ms").c_str()
                       : ("Valores da última leitura, " + age).c_str());
     }
+    if (const auto h = m_service->historyStatus(meter.id); h.running) {
+        ImGui::SameLine(0, px(16));
+        mutedText("Leituras ao vivo suspensas enquanto o histórico é baixado");
+    }
     if (!s.message.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, stateColor(s.state));
         ImGui::TextWrapped("%s", s.message.c_str());
@@ -128,6 +132,10 @@ void App::drawDetail(const Meter& meter) {
         m_showConsumption = false;
         if (ImGui::BeginTabItem("Consumo", nullptr, flags)) {
             drawConsumption(meter);
+            ImGui::EndTabItem();
+        }
+        if (meter.map && meter.map->memoryPort && ImGui::BeginTabItem("Histórico")) {
+            drawHistory(meter);
             ImGui::EndTabItem();
         }
         ImGui::EndTabBar();

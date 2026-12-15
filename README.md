@@ -3,7 +3,8 @@
 Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Linux. Sem instalador.
 
 **Em desenvolvimento.** Já dá para cadastrar medidores CCK, Kron e Embrasul, ver as leituras ao vivo e
-registrar o consumo mensal. Alertas do PRODIST, datalog e gráficos ao vivo vêm a seguir: veja o [plano](PLANO.md).
+registrar o consumo mensal. Nos CCK, também baixa o histórico do medidor e mostra em gráficos. Datalog, gráficos ao vivo e
+alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
 
 ## Usar
 
@@ -84,6 +85,19 @@ asterisco, e o rodapé informa a data da edição, o que mudou e a observação.
 
 Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
 fica exato; sem ela, é o mínimo.
+
+### Histórico (CCK)
+
+O CCK guarda os últimos 35 dias, de 5 em 5 minutos. Na aba **Histórico** do medidor, **Baixar do medidor** copia tudo para o banco
+do Fasor, o que leva uns 2 minutos. Das outras vezes, **Atualizar do medidor** traz só o que falta. O que já foi baixado continua
+no Fasor depois de o medidor apagar: para ter um histórico sem buracos, atualize pelo menos uma vez por mês.
+
+Os gráficos mostram 1, 7 ou 30 dias de consumo (por hora ou por dia), demanda média de 5 minutos, tensões, correntes e distorção
+harmônica. Passe o mouse para ver os valores, role para aproximar e arraste para mover. Períodos sem registro aparecem
+vazios, e as barras mais claras estão incompletas. **Exportar CSV** grava o período mostrado, na pasta `exportados`.
+
+Enquanto baixa, a leitura ao vivo desse medidor fica suspensa: ele não atende as duas coisas ao mesmo tempo. O histórico serve
+para análise e não muda as leituras registradas.
 
 ## Compilar
 

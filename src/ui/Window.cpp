@@ -5,6 +5,7 @@
 #include "Icone64.h"
 
 #include <GLFW/glfw3.h>
+#include <implot.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
@@ -61,6 +62,7 @@ Window::Window(const char* title, int width, int height) {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    ImPlot::CreateContext();
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr; // a configuração do usuário fica só no fasor.db
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -76,6 +78,7 @@ Window::~Window() { shutdown(); }
 void Window::shutdown() {
     if (ImGui::GetIO().BackendRendererUserData) ImGui_ImplOpenGL3_Shutdown();
     if (ImGui::GetIO().BackendPlatformUserData) ImGui_ImplGlfw_Shutdown();
+    ImPlot::DestroyContext();
     ImGui::DestroyContext();
     glfwDestroyWindow(m_window);
     glfwTerminate();

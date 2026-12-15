@@ -85,11 +85,11 @@ NetStatus CckClient::readFirstDay(std::chrono::local_days& first) {
     return NetStatus::Ok;
 }
 
-NetStatus CckClient::readDay(std::chrono::local_days day, Quantity quantity, std::vector<uint16_t>& values) {
+NetStatus CckClient::readDay(std::chrono::local_days day, uint8_t code, std::vector<uint16_t>& values) {
     const std::chrono::year_month_day date(day);
     const std::array<uint8_t, 8> request{static_cast<uint8_t>(static_cast<unsigned>(date.day())), static_cast<uint8_t>(static_cast<unsigned>(date.month())),
                                          static_cast<uint8_t>(static_cast<int>(date.year()) % 100), 0, 0, // início
-                                         kIntervalsPerDay & 0xFF, kIntervalsPerDay >> 8, static_cast<uint8_t>(quantity)};
+                                         kIntervalsPerDay & 0xFF, kIntervalsPerDay >> 8, code};
     std::vector<uint8_t> a;
     if (const auto st = ask(kMemory, request, a); st != NetStatus::Ok) return st;
     // Repete o pedido, com a quantidade que ele tem no lugar da pedida.

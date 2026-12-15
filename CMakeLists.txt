@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.5 LANGUAGES C CXX)
+project(Fasor VERSION 0.6 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +58,7 @@ add_library(fasor_nucleo STATIC
     src/cck/CckClient.cpp
     src/cck/MassMemory.cpp
     src/cck/MemoryDownload.cpp
+    src/cck/MemoryStats.cpp
     src/medidor/RegisterMap.cpp
     src/medidor/MeterReader.cpp
     src/medidor/MeterWorker.cpp
@@ -106,7 +107,11 @@ FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG 1ddd7ee13d12cf2663ca175141e38398fab39711 # 1.93.1
 )
-FetchContent_MakeAvailable(glfw imgui)
+FetchContent_Declare(implot
+    GIT_REPOSITORY https://github.com/epezent/implot.git
+    GIT_TAG 819f200639455a58b6b3d4156b70e4271aeb2d00 # 1.1
+)
+FetchContent_MakeAvailable(glfw imgui implot)
 find_package(OpenGL REQUIRED)
 
 add_library(imgui STATIC
@@ -117,8 +122,10 @@ add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+    ${implot_SOURCE_DIR}/implot.cpp
+    ${implot_SOURCE_DIR}/implot_items.cpp
 )
-target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${implot_SOURCE_DIR})
 target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
 
 # A fonte vai dentro do executável, para não depender de mais um arquivo
@@ -140,11 +147,13 @@ add_library(fasor_ui STATIC
     src/ui/AboutView.cpp
     src/ui/App.cpp
     src/ui/ConsumptionView.cpp
+    src/ui/HistoryView.cpp
     src/ui/MeterDetail.cpp
     src/ui/MeterForm.cpp
     src/ui/MeterList.cpp
     src/ui/MonthlyChart.cpp
     src/ui/Theme.cpp
+    src/ui/TimePlot.cpp
     src/ui/Window.cpp
 )
 target_include_directories(fasor_ui PRIVATE ${FASOR_GERADOS})

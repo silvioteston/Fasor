@@ -87,7 +87,9 @@ O uso é analisar uma instalação por algum tempo, e não monitorar tudo o temp
 - Só a energia ativa consumida pode ser calculada. As outras ficam sem valor, a não ser que o acumulador seja zero.
 - A data vale pelo relógio do medidor. Avisa se ele estiver errado em 2 minutos ou mais e se houver intervalos sem registro, que
   vão para a observação da leitura. O usuário decide.
-- Os intervalos baixados ficam no banco (energia e tensão A), para os gráficos.
+- **Histórico:** baixa as 15 grandezas, dia a dia, a partir do último dia completo no banco. Se for interrompido, o que chegou fica.
+  Gráficos de 1, 7 ou 30 dias: consumo por hora ou dia, demanda de 5 min, tensões, correntes e DHT. Falhas aparecem vazias.
+- No banco ficam os valores do secundário e as relações informadas pelo medidor ao baixar. Uma leitura baixa só energia e tensão A.
 
 ### Alertas de tensão (PRODIST Módulo 8, Anexo 8.A)
 - Cada fase é classificada como adequada, precária ou crítica, com aviso visual, som opcional e histórico em arquivo.
@@ -116,10 +118,11 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 3. Consumo mensal
 4. Banco de dados e aviso de TC invertido
 5. Ciclos com pausa e memória de massa dos CCK
-6. Datalog
-7. Gráficos do datalog, da memória de massa e ao vivo
-8. Alertas PRODIST
-9. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
+6. Histórico da memória de massa, com gráficos
+7. Datalog
+8. Gráficos do datalog e ao vivo
+9. Alertas PRODIST
+10. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
 
 ## Depois da versão 1
 
