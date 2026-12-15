@@ -56,8 +56,9 @@ GRANDEZAS = {
 }
 INTERVALOS = 288
 TAMANHO_7550 = 220  # resposta de tempo real sem o eco; só este formato traz os contadores conhecidos
-TENTATIVAS = 3  # o medidor às vezes derruba a conexão; repetir é seguro, porque só há leitura
-PAUSA_S = 0.5  # o software abre uma conexão por pedido, espaçadas em cerca de 0,6 s
+TENTATIVAS = 3  # repetir é seguro, porque só há leitura
+ESPERA_S = 12  # um CCK7200 recusou conexões novas por uns 10 s depois de fechar a anterior
+PAUSA_S = 0.2
 
 IDENTIFICAR, TEMPO_REAL = bytes.fromhex("5208"), bytes.fromhex("4d01")
 PERIODO, MEMORIA = bytes.fromhex("4d04"), bytes.fromhex("4d05")
@@ -93,12 +94,14 @@ def receber(conexao, quantidade):
 
 
 def trocar(args, pedido):
-    with socket.create_connection((args.ip, args.porta), timeout=5) as conexao:
-        conexao.sendall(pedido)
-        tamanho = struct.unpack(">I", receber(conexao, 4))[0]
-        if not 3 <= tamanho <= 4096:
-            raise OSError(f"tamanho de resposta inesperado: {tamanho}")
-        return receber(conexao, tamanho)
+    """O software abre uma conexão por pedido, mas o medidor aceita vários na mesma, e assim não recusa nenhum."""
+    if not args.conexao:
+        args.conexao = socket.create_connection((args.ip, args.porta), timeout=8)
+    args.conexao.sendall(pedido)
+    tamanho = struct.unpack(">I", receber(args.conexao, 4))[0]
+    if not 3 <= tamanho <= 4096:
+        raise OSError(f"tamanho de resposta inesperado: {tamanho}")
+    return receber(args.conexao, tamanho)
 
 
 def pedir(args, comando, dados=b"", eco=None):
@@ -109,9 +112,12 @@ def pedir(args, comando, dados=b"", eco=None):
             corpo = trocar(args, pedido)
             break
         except OSError:
+            if args.conexao:
+                args.conexao.close()
+                args.conexao = None
             if tentativa == TENTATIVAS:
                 raise
-            time.sleep(2 * tentativa)
+            time.sleep(ESPERA_S)
     inicio = bytes([args.endereco]) + comando + dados[:eco]
     if not corpo.startswith(inicio):
         raise OSError(f"resposta inesperada: {corpo[:24].hex(' ')}")
@@ -178,6 +184,7 @@ def main():
     p.add_argument("data", type=datetime.date.fromisoformat, help="AAAA-MM-DD")
     p.add_argument("--csv")
     args = parser.parse_args()
+    args.conexao = None
     try:
         if args.acao == "identificar":
             print(pedir(args, IDENTIFICAR).decode("ascii", "replace"))
@@ -185,6 +192,9 @@ def main():
             {"energia": energia, "periodo": periodo, "dia": dia}[args.acao](args)
     except OSError as erro:
         raise SystemExit(f"Falha: {erro}")
+    finally:
+        if args.conexao:
+            args.conexao.close()
 
 
 if __name__ == "__main__":
