@@ -24,18 +24,29 @@ std::optional<Closing> Meter::liveClosing(const Month& month) const {
     const auto s = snapshot();
     const auto maxAge = std::chrono::seconds(std::max(30, config.intervalS * 2));
     if (s.state != MeterState::Online || !s.last || std::chrono::steady_clock::now() - s.lastAt > maxAge) return std::nullopt;
-    const int active = map->indexOf(kEnergies[kActiveEnergy].id);
-    if (active < 0) return std::nullopt;
+    if (map->indexOf(kEnergies[kActiveEnergy].id) < 0) return std::nullopt;
 
     Closing c;
     c.month = month;
     c.at = toLocal(s.last->time);
-    c.factor = map->parameters[static_cast<size_t>(active)].scale.apply(1.0, s.last->rtc.value, s.last->rtp.value);
-    c.factorSource = s.last->rtc.fromDevice() && ratioWarning(s.last->rtc, s.last->rtp).empty() ? FactorSource::Device : FactorSource::Registry;
+    c.factor = energyFactor(s.last->rtc.value, s.last->rtp.value);
+    c.factorSource = factorSource(*s.last);
     for (size_t k = 0; k < kEnergies.size(); ++k)
         if (const int i = map->indexOf(kEnergies[k].id); i >= 0)
             c.raw[k] = std::round(s.last->values[static_cast<size_t>(i)] / c.factor * 1e6) / 1e6;
     return c;
+}
+
+double Meter::energyFactor(double rtc, double rtp) const {
+    const int active = map ? map->indexOf(kEnergies[kActiveEnergy].id) : -1;
+    if (active < 0) return rtc * rtp;
+    const auto& scale = map->parameters[static_cast<size_t>(active)].scale;
+    return (scale.rtc ? rtc : 1.0) * (scale.rtp ? rtp : 1.0);
+}
+
+FactorSource Meter::factorSource(const Reading& reading) const {
+    if (map && !map->usesRatios()) return FactorSource::Included;
+    return reading.rtc.fromDevice() && ratioWarning(reading.rtc, reading.rtp).empty() ? FactorSource::Device : FactorSource::Registry;
 }
 
 MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)) {

@@ -265,3 +265,18 @@ TEST_CASE("resumo mensal, rateio e exportação") {
     CHECK(!service.eraseClosing(a, {2025, 10}).size());
     CHECK(service.summary({2025, 11}).pending == 2);
 }
+
+TEST_CASE("fator de energia segue a escala do mapa") {
+    const auto with = [](const char* file) {
+        Meter m;
+        m.map = std::make_shared<const RegisterMap>(RegisterMap::load(fs::path(FASOR_MAPAS) / file));
+        return m;
+    };
+    CHECK(with("cck.yaml").energyFactor(80, 2) == 160);
+    CHECK(with("kron_konect.yaml").energyFactor(80, 2) == 1);
+    CHECK(with("embrasul.yaml").energyFactor(80, 2) == 1); // o Wh para kWh não entra no fator
+
+    Reading reading;
+    CHECK(with("cck.yaml").factorSource(reading) == FactorSource::Registry);
+    CHECK(with("kron_konect.yaml").factorSource(reading) == FactorSource::Included);
+}

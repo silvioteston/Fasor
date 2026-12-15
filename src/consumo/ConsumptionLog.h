@@ -29,8 +29,9 @@ inline constexpr double kNoValue = std::numeric_limits<double>::quiet_NaN();
 using EnergyValues = std::array<double, kEnergies.size()>; // NaN = não informado
 inline constexpr EnergyValues kNoValues{kNoValue, kNoValue, kNoValue, kNoValue};
 
-enum class FactorSource { Device, Registry, Typed }; // programado no medidor, do cadastro ou digitado
-const char* factorSourceName(FactorSource source);   // "medidor", "cadastro", "digitado"
+// Programado no medidor, do cadastro, digitado ou já incluso no valor que o medidor informa
+enum class FactorSource { Device, Registry, Typed, Included };
+const char* factorSourceName(FactorSource source);   // "medidor", "cadastro", "digitado", "incluso"
 
 // Leitura que fecha um mês. Os registradores do medidor são acumulados e não passam pela RTC.
 struct Closing {

@@ -10,7 +10,7 @@ fasor/
 ├── fasor.exe         (no Linux: fasor)
 ├── fasor.yaml        medidores cadastrados e preferências
 ├── mapas/
-│   └── cck.yaml      um mapa de registradores por marca/modelo
+│   └── *.yaml        um mapa de registradores por marca/modelo
 ├── consumo/
 │   ├── <medidor>.csv          consumo mensal, um arquivo por medidor
 │   ├── copias/                cópia automática antes de cada alteração
@@ -23,7 +23,8 @@ fasor/
 
 - **Só leitura.** O Fasor nunca grava nada no medidor. "Configurar" é cadastrar o medidor no app.
 - **Só Modbus TCP.** RTU (RS-485) está fora.
-- **Modelos:** CCK7550 e CCK7200, com o mesmo mapa. Kron e Embrasul vêm depois.
+- **Modelos:** CCK7550 e CCK7200, com o mesmo mapa. Kron e Embrasul têm mapas feitos pelos manuais, ainda sem
+  teste em medidor real.
 - **Mapa em YAML, tela montada a partir dele.** Um modelo novo com tipos já suportados não exige recompilar.
 - **Windows e Linux, com o mesmo código.** Windows é o uso principal (mais de 90%); as etapas são testadas nos dois.
 - **C++20, Dear ImGui e ImPlot, sobre GLFW e OpenGL.** Executável único; no Windows, com runtime estático.
@@ -95,5 +96,5 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 
 ## Depois da versão 1
 
-- Medidores Kron e Embrasul
+- Embrasul que só responde em Modbus RTU sobre UDP, como o TR4020 com firmware VF6.23
 - Cálculo de DRP e DRC a partir do datalog

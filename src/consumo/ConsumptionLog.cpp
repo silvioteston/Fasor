@@ -146,7 +146,7 @@ std::string stamp() {
 } // namespace
 
 const char* factorSourceName(FactorSource source) {
-    return source == FactorSource::Device ? "medidor" : source == FactorSource::Typed ? "digitado" : "cadastro";
+    return source == FactorSource::Device ? "medidor" : source == FactorSource::Typed ? "digitado" : source == FactorSource::Included ? "incluso" : "cadastro";
 }
 
 std::string Closing::status() const {
@@ -317,7 +317,7 @@ void ConsumptionLog::load() {
         c.factor = number("fator", true);
         if (!(c.factor > 0)) fail("fator");
         const auto source = value("fator_origem", false);
-        c.factorSource = source == "medidor" ? FactorSource::Device : source == "digitado" ? FactorSource::Typed : FactorSource::Registry;
+        c.factorSource = source == "medidor" ? FactorSource::Device : source == "digitado" ? FactorSource::Typed : source == "incluso" ? FactorSource::Included : FactorSource::Registry;
         c.restarted = value("reset", false) == "sim";
         c.note = value("observacao", false);
         EnergyValues written = kNoValues;

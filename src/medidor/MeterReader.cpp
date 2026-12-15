@@ -1,6 +1,7 @@
 #include "medidor/MeterReader.h"
 
 #include <algorithm>
+#include <thread>
 
 namespace fasor {
 
@@ -15,7 +16,9 @@ MeterReader::MeterReader(std::shared_ptr<const RegisterMap> map, MeterConnection
 
 ModbusStatus MeterReader::ensureConnected() {
     if (m_client.isConnected()) return ModbusStatus::Ok;
-    return m_client.connect(m_connection.host, m_connection.port, m_connection.timeoutMs);
+    const auto st = m_client.connect(m_connection.host, m_connection.port, m_connection.timeoutMs);
+    if (st == ModbusStatus::Ok) std::this_thread::sleep_for(std::chrono::milliseconds(m_map->settleMs));
+    return st;
 }
 
 // Atualiza a RTC e a RTP a partir do medidor, uma vez por minuto. Uma falha aqui não derruba a
@@ -52,6 +55,7 @@ ModbusStatus MeterReader::read(Reading& reading) {
     for (size_t i = 0; i < data.size(); ++i) {
         const auto& block = m_map->blocks[i];
         const auto st = m_client.readRegisters(m_map->function, m_connection.unit, block.start, block.count, data[i]);
+        if (st == ModbusStatus::Exception && block.optional) continue; // os parâmetros dele ficam sem valor
         if (st != ModbusStatus::Ok) return st;
     }
     reading.responseMs = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(

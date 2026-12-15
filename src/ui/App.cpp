@@ -99,6 +99,7 @@ void App::openForm(const Meter* meter) {
         m_form.config.map = first.key;
         m_form.config.model = first.map->models.front();
         m_form.config.port = first.map->port;
+        m_form.config.unit = first.map->unit;
     }
 }
 

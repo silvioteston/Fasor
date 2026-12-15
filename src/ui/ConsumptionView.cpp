@@ -156,7 +156,7 @@ void App::drawConsumption(const Meter& meter) {
             ImGui::TableNextColumn();
             std::string status = c.status();
             if (c.manual) status += ", digitada";
-            if (c.factorSource != FactorSource::Device) status += std::string(", fator ") + (c.factorSource == FactorSource::Typed ? "digitado" : "do cadastro");
+            if (c.factorSource == FactorSource::Typed || c.factorSource == FactorSource::Registry) status += std::string(", fator ") + (c.factorSource == FactorSource::Typed ? "digitado" : "do cadastro");
             if (c.editedOutside) status += ", CSV alterado: consumo recalculado";
             ImGui::PushStyleColor(ImGuiCol_Text, c.minimum || c.months > 1 || c.editedOutside ? color::warning : color::muted);
             ImGui::TextUnformatted(status.c_str());
@@ -181,14 +181,17 @@ void App::openClosing(const Meter& meter, const Month& month) {
     f.date = formatDateTime(localNow()).substr(0, 16);
     // Sugere o fator do medidor; sem contato com ele, o do último fechamento; por fim, o do cadastro.
     const auto snapshot = meter.snapshot();
-    if (snapshot.last) {
-        f.factor = plainNumber(snapshot.last->rtc.value * snapshot.last->rtp.value, 9);
-        f.factorSource = snapshot.last->rtc.fromDevice() ? FactorSource::Device : FactorSource::Registry;
+    if (meter.map && !meter.map->usesRatios()) {
+        f.factor = plainNumber(meter.energyFactor(1, 1), 9);
+        f.factorSource = FactorSource::Included;
+    } else if (snapshot.last) {
+        f.factor = plainNumber(meter.energyFactor(snapshot.last->rtc.value, snapshot.last->rtp.value), 9);
+        f.factorSource = meter.factorSource(*snapshot.last);
     } else if (!meter.log.closings().empty()) {
         f.factor = plainNumber(meter.log.closings().back().factor, 9);
         f.factorSource = meter.log.closings().back().factorSource;
     } else {
-        f.factor = plainNumber(parseRatio(meter.config.rtc).value() * parseRatio(meter.config.rtp).value(), 9);
+        f.factor = plainNumber(meter.energyFactor(parseRatio(meter.config.rtc).value(), parseRatio(meter.config.rtp).value()), 9);
     }
     if (existing) {
         f.existing = f.manual = true;
@@ -282,7 +285,7 @@ void App::drawClosingForm() {
         ImGui::SetNextItemWidth(px(180));
         ImGui::InputText("##data", &f.date);
         ImGui::SameLine(0, px(24));
-        ImGui::TextUnformatted("Fator (RTC x RTP)");
+        ImGui::TextUnformatted(meter->map && !meter->map->usesRatios() ? "Fator" : "Fator (RTC x RTP)");
         ImGui::SameLine(0, px(12));
         ImGui::SetNextItemWidth(px(90));
         ImGui::InputText("##fator", &f.factor);
@@ -290,12 +293,16 @@ void App::drawClosingForm() {
         else problems.push_back("Data inválida. Use dd/mm/aaaa hh:mm");
         c.factor = number(f.factor, "Fator");
         c.factorSource = trimmed(f.factor) == f.knownFactor ? f.factorSource : FactorSource::Typed;
-        mutedText("Digite os valores como o medidor os guarda, antes de multiplicar pela RTC e RTP.");
+        mutedText(meter->map && !meter->map->usesRatios()
+                      ? "Digite os valores em kWh e kVArh. Este modelo já inclui a RTC e a RTP: o fator é 1."
+                      : "Digite os valores como o medidor os guarda, antes de multiplicar pela RTC e RTP.");
     } else if (live) {
         c = *live;
         c.note = trimmed(f.note);
-        mutedText(("Lido em " + formatDateTime(c.at) + ", fator " + plainNumber(c.factor, 9) +
-                   (c.factorSource == FactorSource::Device ? ", programado no medidor" : ", do cadastro")).c_str());
+        std::string origin = "Lido em " + formatDateTime(c.at);
+        if (c.factorSource == FactorSource::Included) origin += ", com a RTC e a RTP já inclusas pelo medidor";
+        else origin += ", fator " + plainNumber(c.factor, 9) + (c.factorSource == FactorSource::Device ? ", programado no medidor" : ", do cadastro");
+        mutedText(origin.c_str());
         const auto snapshot = meter->snapshot();
         if (const auto warning = ratioWarning(snapshot.last->rtc, snapshot.last->rtp); !warning.empty())
             coloredWrapped(color::warning, warning + ". Confira antes de registrar.");

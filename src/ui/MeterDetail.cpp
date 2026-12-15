@@ -84,9 +84,11 @@ void App::drawDetail(const Meter& meter) {
     std::string place = c.campus;
     if (!c.location.empty()) place += (place.empty() ? "" : ", ") + c.location;
     if (!place.empty()) mutedText(place.c_str());
-    mutedText((c.model + "  |  " + c.host + ":" + std::to_string(c.port) + "  |  unit " + std::to_string(c.unit) +
-               "  |  " + ratioText("RTC", s.last ? &s.last->rtc : nullptr, c.rtc) +
-               "  |  " + ratioText("RTP", s.last ? &s.last->rtp : nullptr, c.rtp) + "  |  " + systemText(c)).c_str());
+    std::string setup = c.model + "  |  " + c.host + ":" + std::to_string(c.port) + "  |  unit " + std::to_string(c.unit);
+    if (!meter.map || meter.map->usesRatios())
+        setup += "  |  " + ratioText("RTC", s.last ? &s.last->rtc : nullptr, c.rtc) +
+                 "  |  " + ratioText("RTP", s.last ? &s.last->rtp : nullptr, c.rtp);
+    mutedText((setup + "  |  " + systemText(c)).c_str());
     ImGui::Spacing();
 
     stateLabel(s.state);

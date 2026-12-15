@@ -21,7 +21,7 @@ namespace {
 constexpr const char* kUsage =
     "Uso: fasor-cli --mapa ARQUIVO --host IP [opções]\n"
     "  --porta N       porta TCP (padrão: a do mapa)\n"
-    "  --unit N        unit ID (padrão: 1)\n"
+    "  --unit N        unit ID (padrão: o do mapa)\n"
     "  --rtc X         relação do TC, se o medidor não tiver uma programada (padrão: 1)\n"
     "  --rtp X         relação do TP, idem (padrão: 1)\n"
     "  --timeout N     prazo de resposta em ms (padrão: o do mapa)\n"
@@ -66,6 +66,10 @@ void print(const RegisterMap& map, const Reading& reading, bool csv) {
         if (std::isnan(reading.values[i])) std::printf("  %s %14s\n", padded(p.name, 28).c_str(), "--");
         else std::printf("  %s %14.*f %s\n", padded(p.name, 28).c_str(), p.decimals, reading.values[i], p.unit.c_str());
     }
+    if (!map.usesRatios()) {
+        std::printf("\nResposta em %d ms\n", reading.responseMs);
+        return;
+    }
     const auto origin = [](const TransformerRatio& r) { return r.fromDevice() ? "medidor" : "informada"; };
     std::printf("\nRTC %s (%s), RTP %s (%s)", reading.rtc.text.c_str(), origin(reading.rtc), reading.rtp.text.c_str(), origin(reading.rtp));
     std::printf("\nResposta em %d ms\n", reading.responseMs);
@@ -80,7 +84,7 @@ int main(int argc, char** argv) {
     try {
         std::string mapFile;
         MeterConnection connection;
-        int port = 0, timeoutMs = 0, readings = 1;
+        int port = 0, unit = -1, timeoutMs = 0, readings = 1;
         double interval = 1.0;
         bool csv = false;
         for (int i = 1; i < argc; ++i) {
@@ -92,7 +96,7 @@ int main(int argc, char** argv) {
             if (option == "--mapa") mapFile = value;
             else if (option == "--host") connection.host = value;
             else if (option == "--porta") port = integer(option, value, 1, 65535);
-            else if (option == "--unit") connection.unit = static_cast<uint8_t>(integer(option, value, 0, 255));
+            else if (option == "--unit") unit = integer(option, value, 0, 255);
             else if (option == "--timeout") timeoutMs = integer(option, value, 50, 60000);
             else if (option == "--rtc") connection.rtc = number(option, value, 1e-6, 1e6);
             else if (option == "--rtp") connection.rtp = number(option, value, 1e-6, 1e6);
@@ -107,6 +111,7 @@ int main(int argc, char** argv) {
 
         const auto map = std::make_shared<const RegisterMap>(RegisterMap::load(mapFile));
         connection.port = port ? static_cast<uint16_t>(port) : map->port;
+        connection.unit = static_cast<uint8_t>(unit >= 0 ? unit : map->unit);
         connection.timeoutMs = timeoutMs ? timeoutMs : map->timeoutMs;
         MeterReader reader(map, connection);
 

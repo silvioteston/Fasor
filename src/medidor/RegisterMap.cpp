@@ -41,12 +41,12 @@ int inRange(int value, int min, int max, const char* key, const std::string& whe
     return value;
 }
 
-ByteOrder parseByteOrder(const std::string& s) {
+ByteOrder parseByteOrder(const std::string& s, const std::string& where) {
     if (s == "ABCD") return ByteOrder::ABCD;
     if (s == "BADC") return ByteOrder::BADC;
     if (s == "CDAB") return ByteOrder::CDAB;
     if (s == "DCBA") return ByteOrder::DCBA;
-    invalid("leitura: ordem_bytes desconhecida '" + s + "'");
+    invalid(where + ": ordem_bytes desconhecida '" + s + "'");
 }
 
 ValueType parseType(const std::string& s, const std::string& where) {
@@ -62,13 +62,18 @@ ValueType parseType(const std::string& s, const std::string& where) {
 Scale parseScale(const YAML::Node& node, const std::string& where) {
     if (!node) return {};
     const auto text = node.as<std::string>("");
-    if (text == "rtc") return {1.0, true, false};
-    if (text == "rtp") return {1.0, false, true};
-    if (text == "rtc*rtp") return {1.0, true, true};
-    double factor = 0.0;
-    if (!YAML::convert<double>::decode(node, factor) || !std::isfinite(factor))
-        invalid(where + ": escala desconhecida '" + text + "'");
-    return {factor, false, false};
+    Scale scale;
+    for (size_t begin = 0; begin <= text.size();) {
+        const size_t end = std::min(text.find('*', begin), text.size());
+        const auto term = text.substr(begin, end - begin);
+        begin = end + 1;
+        double factor = 0.0;
+        if (term == "rtc" && !scale.rtc) scale.rtc = true;
+        else if (term == "rtp" && !scale.rtp) scale.rtp = true;
+        else if (YAML::convert<double>::decode(YAML::Node(term), factor) && std::isfinite(factor) && factor != 0) scale.factor *= factor;
+        else invalid(where + ": escala desconhecida '" + text + "'");
+    }
+    return scale;
 }
 
 int registersOf(ValueType type) {
@@ -122,18 +127,20 @@ RegisterMap build(const YAML::Node& root) {
     const auto connection = root["conexao"];
     map.port = static_cast<uint16_t>(inRange(optional(connection, "porta", 502, "conexao"), 1, 65535, "porta", "conexao"));
     map.timeoutMs = inRange(optional(connection, "timeout_ms", 1000, "conexao"), 50, 60000, "timeout_ms", "conexao");
+    map.unit = inRange(optional(connection, "unit", 1, "conexao"), 0, 255, "unit", "conexao");
+    map.settleMs = inRange(optional(connection, "espera_ms", 0, "conexao"), 0, 5000, "espera_ms", "conexao");
 
     const auto reading = root["leitura"];
     if (!reading) invalid("falta a seção 'leitura'");
     map.function = static_cast<uint8_t>(inRange(optional(reading, "funcao", 3, "leitura"), 3, 4, "funcao", "leitura"));
-    map.byteOrder = parseByteOrder(required<std::string>(reading, "ordem_bytes", "leitura"));
+    map.byteOrder = parseByteOrder(required<std::string>(reading, "ordem_bytes", "leitura"), "leitura");
     const auto blocks = reading["blocos"];
     if (!blocks || !blocks.IsSequence() || blocks.size() == 0) invalid("leitura: informe ao menos um bloco");
     for (const auto& node : blocks) {
         const int start = inRange(required<int>(node, "inicio", "bloco"), 0, 65535, "inicio", "bloco");
         const int count = inRange(required<int>(node, "quantidade", "bloco"), 1, kMaxRegistersPerRequest, "quantidade", "bloco");
         if (start + count > 65536) invalid("bloco: passa do último endereço Modbus");
-        map.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint16_t>(count)});
+        map.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint16_t>(count), optional(node, "opcional", false, "bloco")});
     }
 
     if (const auto ratios = root["relacoes"]) {
@@ -163,6 +170,8 @@ RegisterMap build(const YAML::Node& root) {
         p.address = static_cast<uint16_t>(inRange(required<int>(node, "endereco", where), 0, 65535, "endereco", where));
         p.type = parseType(required<std::string>(node, "tipo", where), where);
         p.scale = parseScale(node["escala"], where);
+        if (node["ordem_bytes"]) p.byteOrder = parseByteOrder(required<std::string>(node, "ordem_bytes", where), where);
+        p.absolute = optional(node, "absoluto", false, where);
         p.decimals = inRange(optional(node, "casas", 2, where), 0, 6, "casas", where);
 
         bool covered = false;
@@ -205,6 +214,10 @@ int RegisterMap::indexOf(std::string_view id) const {
     return -1;
 }
 
+bool RegisterMap::usesRatios() const {
+    return std::any_of(parameters.begin(), parameters.end(), [](const Parameter& p) { return p.scale.rtc || p.scale.rtp; });
+}
+
 double RegisterMap::decodeRatio(const std::vector<uint8_t>& data, uint16_t address) const {
     if (!ratios || address < ratios->block.start) return std::numeric_limits<double>::quiet_NaN();
     const size_t offset = static_cast<size_t>(address - ratios->block.start) * 2;
@@ -223,7 +236,8 @@ std::vector<double> RegisterMap::decode(const std::vector<std::vector<uint8_t>>&
             if (!contains(blocks[i], p)) continue;
             const size_t offset = static_cast<size_t>(p.address - blocks[i].start) * 2;
             if (offset + static_cast<size_t>(registersOf(p.type)) * 2 <= blockData[i].size())
-                value = p.scale.apply(decodeRaw(blockData[i].data() + offset, p.type, byteOrder), rtc, rtp);
+                value = p.scale.apply(decodeRaw(blockData[i].data() + offset, p.type, p.byteOrder.value_or(byteOrder)), rtc, rtp);
+            if (p.absolute) value = std::abs(value);
             break;
         }
         values.push_back(std::isfinite(value) ? value : kNaN);

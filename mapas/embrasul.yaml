@@ -1,0 +1,87 @@
+# Mapa de registradores: Embrasul linha básica
+#
+# Fonte: "Comunicação no MD4040/TR4020/MD30/CM4040/MD4060/MD50 - Mapa de memória", versão 2.4
+# (agosto/2022), e testes de bancada feitos com outro sistema. NÃO CONFERIDO ainda com o Fasor.
+#
+# Atenção ao protocolo: o manual descreve Modbus RTU dentro de UDP, que o Fasor não fala. Na bancada,
+# um MD30 com firmware VF1.45 respondeu também em Modbus TCP, e um TR4020 com VF6.23 não. Os demais
+# modelos não foram testados. Quem não responder pode ser lido pela RS-485, com um conversor que
+# traduza de Modbus TCP para RTU (cadastre então o IP e a porta do conversor).
+#
+# Endereços como no manual. O formato do arquivo está explicado em cck.yaml.
+#
+# O manual não diz com todas as letras se os valores já vêm multiplicados pela relação de TP e TC. Aqui
+# se supõe que sim. Com TC ou TP externo, compare a corrente e a energia com o visor antes de usar o
+# consumo. Se vierem sem multiplicar, troque a escala para rtp (tensões), rtc (correntes), rtc*rtp
+# (potências) e 0.001*rtc*rtp (energias): a RTC e a RTP passam então a ser pedidas no cadastro.
+
+medidor:
+  marca: Embrasul
+  modelos: [MD30, MD50, MD4040, MD4060, CM4040, TR4020]
+
+conexao:
+  porta: 1001
+  unit: 1
+  timeout_ms: 3000
+
+leitura:
+  funcao: 3
+  ordem_bytes: CDAB     # no exemplo do manual, 38 88 43 16 vira 43163888
+  blocos:
+    - { inicio: 62, quantidade: 94 }
+
+parametros:
+  # Tensões
+  - { id: v_a, nome: "Tensão A", grupo: "Tensões", endereco: 68, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_b, nome: "Tensão B", grupo: "Tensões", endereco: 70, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_c, nome: "Tensão C", grupo: "Tensões", endereco: 72, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+
+  # Correntes
+  - { id: i_a, nome: "Corrente A", grupo: "Correntes", endereco: 74, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+  - { id: i_b, nome: "Corrente B", grupo: "Correntes", endereco: 76, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+  - { id: i_c, nome: "Corrente C", grupo: "Correntes", endereco: 78, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+
+  # Potência ativa
+  - { id: p_a, nome: "Potência ativa A", grupo: "Potência ativa", endereco: 80, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_b, nome: "Potência ativa B", grupo: "Potência ativa", endereco: 82, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_c, nome: "Potência ativa C", grupo: "Potência ativa", endereco: 84, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_3f, nome: "Potência ativa total", grupo: "Potência ativa", endereco: 86, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+
+  # Potência reativa
+  - { id: q_a, nome: "Potência reativa A", grupo: "Potência reativa", endereco: 88, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_b, nome: "Potência reativa B", grupo: "Potência reativa", endereco: 90, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_c, nome: "Potência reativa C", grupo: "Potência reativa", endereco: 92, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_3f, nome: "Potência reativa total", grupo: "Potência reativa", endereco: 94, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+
+  # Potência aparente
+  - { id: s_a, nome: "Potência aparente A", grupo: "Potência aparente", endereco: 96, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_b, nome: "Potência aparente B", grupo: "Potência aparente", endereco: 98, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_c, nome: "Potência aparente C", grupo: "Potência aparente", endereco: 100, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_3f, nome: "Potência aparente total", grupo: "Potência aparente", endereco: 102, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+
+  # Fator de potência
+  - { id: fp_a, nome: "Fator de potência A", grupo: "Fator de potência", endereco: 104, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_b, nome: "Fator de potência B", grupo: "Fator de potência", endereco: 106, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_c, nome: "Fator de potência C", grupo: "Fator de potência", endereco: 108, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_3f, nome: "Fator de potência total", grupo: "Fator de potência", endereco: 110, tipo: float32, escala: 1, unidade: "", casas: 3 }
+
+  # Frequência
+  - { id: freq, nome: "Frequência", grupo: "Frequência", endereco: 66, tipo: float32, escala: 1, unidade: "Hz", casas: 2 }
+
+  # Distorção harmônica
+  - { id: thd_v_a, nome: "DHT de tensão A", grupo: "Distorção harmônica", endereco: 112, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_v_b, nome: "DHT de tensão B", grupo: "Distorção harmônica", endereco: 114, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_v_c, nome: "DHT de tensão C", grupo: "Distorção harmônica", endereco: 116, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_a, nome: "DHT de corrente A", grupo: "Distorção harmônica", endereco: 118, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_b, nome: "DHT de corrente B", grupo: "Distorção harmônica", endereco: 120, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_c, nome: "DHT de corrente C", grupo: "Distorção harmônica", endereco: 122, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+
+  # Energia (o medidor conta em Wh e VArh)
+  - { id: kwh_pos, nome: "Energia ativa consumida", grupo: "Energia", endereco: 138, tipo: float32, escala: 0.001, unidade: "kWh", casas: 2 }
+  - { id: kwh_neg, nome: "Energia ativa fornecida", grupo: "Energia", endereco: 130, tipo: float32, escala: 0.001, unidade: "kWh", casas: 2 }
+  - { id: kvarh_ind, nome: "Energia reativa indutiva", grupo: "Energia", endereco: 146, tipo: float32, escala: 0.001, unidade: "kVArh", casas: 2 }
+  - { id: kvarh_cap, nome: "Energia reativa capacitiva", grupo: "Energia", endereco: 154, tipo: float32, escala: 0.001, unidade: "kVArh", casas: 2 }
+
+  # Equipamento
+  - { id: tp_prog, nome: "Relação de TP programada", grupo: "Equipamento", endereco: 62, tipo: float32, escala: 1, unidade: "", casas: 2 }
+  - { id: tc_prog, nome: "Relação de TC programada", grupo: "Equipamento", endereco: 64, tipo: float32, escala: 1, unidade: "", casas: 2 }

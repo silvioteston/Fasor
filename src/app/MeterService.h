@@ -26,6 +26,9 @@ struct Meter {
     MeterSnapshot snapshot() const;
     // Leitura atual dos acumuladores, pronta para fechar o mês. Vazio se o medidor não está online.
     std::optional<Closing> liveClosing(const Month& month) const;
+    // Parte da RTC e da RTP que ainda falta aplicar à energia do medidor: 1 se ela já vem no primário.
+    double energyFactor(double rtc, double rtp) const;
+    FactorSource factorSource(const Reading& reading) const;
 };
 
 // Situação de um medidor no fechamento de um mês

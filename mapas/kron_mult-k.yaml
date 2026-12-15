@@ -1,0 +1,82 @@
+# Mapa de registradores: Kron linha Mult-K
+#
+# Fonte: "Protocolo MODBUS - Família Mult-K", revisão 4.7 (maio/2023). NÃO CONFERIDO em medidor real.
+#
+# Estes medidores só têm RS-485 (Modbus RTU). Para o Fasor, é preciso um conversor que traduza de
+# Modbus TCP para RTU; um que só repasse os bytes da serial não serve. Use no cadastro o IP e a porta
+# do conversor e, em Unit ID, o endereço Modbus do medidor.
+#
+# Endereço = o do manual menos 30001. O formato do arquivo está explicado em cck.yaml.
+# Os valores já vêm no primário: o medidor aplica o TP e o TC programados nele.
+# Em ligação delta (TL-48 e TL-49), as tensões A, B e C são fase-fase.
+
+medidor:
+  marca: Kron
+  modelos: [Mult-K, Mult-K Plus, Mult-K 05, Mult-K 120, Mult-K Grafic, Mult-K C]
+
+conexao:
+  porta: 502
+  unit: 1
+  timeout_ms: 3000
+
+leitura:
+  funcao: 4
+  ordem_bytes: DCBA     # "F2, F1, F0, EXP", o padrão Kron. Pode ser mudada no medidor (40301)
+  blocos:               # o manual limita a 94 por vez
+    - { inicio: 2, quantidade: 92 }
+    - { inicio: 200, quantidade: 6, opcional: true }
+
+parametros:
+  # Tensões
+  - { id: v_a, nome: "Tensão A", grupo: "Tensões", endereco: 16, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_b, nome: "Tensão B", grupo: "Tensões", endereco: 18, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_c, nome: "Tensão C", grupo: "Tensões", endereco: 20, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_ab, nome: "Tensão AB", grupo: "Tensões", endereco: 84, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_bc, nome: "Tensão BC", grupo: "Tensões", endereco: 86, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+  - { id: v_ca, nome: "Tensão CA", grupo: "Tensões", endereco: 88, tipo: float32, escala: 1, unidade: "V", casas: 1 }
+
+  # Correntes
+  - { id: i_a, nome: "Corrente A", grupo: "Correntes", endereco: 22, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+  - { id: i_b, nome: "Corrente B", grupo: "Correntes", endereco: 24, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+  - { id: i_c, nome: "Corrente C", grupo: "Correntes", endereco: 26, tipo: float32, escala: 1, unidade: "A", casas: 2 }
+
+  # Potência ativa
+  - { id: p_a, nome: "Potência ativa A", grupo: "Potência ativa", endereco: 28, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_b, nome: "Potência ativa B", grupo: "Potência ativa", endereco: 30, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_c, nome: "Potência ativa C", grupo: "Potência ativa", endereco: 32, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+  - { id: p_3f, nome: "Potência ativa total", grupo: "Potência ativa", endereco: 12, tipo: float32, escala: 1, unidade: "W", casas: 0 }
+
+  # Potência reativa
+  - { id: q_a, nome: "Potência reativa A", grupo: "Potência reativa", endereco: 34, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_b, nome: "Potência reativa B", grupo: "Potência reativa", endereco: 36, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_c, nome: "Potência reativa C", grupo: "Potência reativa", endereco: 38, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+  - { id: q_3f, nome: "Potência reativa total", grupo: "Potência reativa", endereco: 10, tipo: float32, escala: 1, unidade: "VAr", casas: 0 }
+
+  # Potência aparente
+  - { id: s_a, nome: "Potência aparente A", grupo: "Potência aparente", endereco: 40, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_b, nome: "Potência aparente B", grupo: "Potência aparente", endereco: 42, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_c, nome: "Potência aparente C", grupo: "Potência aparente", endereco: 44, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+  - { id: s_3f, nome: "Potência aparente total", grupo: "Potência aparente", endereco: 8, tipo: float32, escala: 1, unidade: "VA", casas: 0 }
+
+  # Fator de potência
+  - { id: fp_a, nome: "Fator de potência A", grupo: "Fator de potência", endereco: 46, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_b, nome: "Fator de potência B", grupo: "Fator de potência", endereco: 48, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_c, nome: "Fator de potência C", grupo: "Fator de potência", endereco: 50, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_3f, nome: "Fator de potência total", grupo: "Fator de potência", endereco: 6, tipo: float32, escala: 1, unidade: "", casas: 3 }
+
+  # Frequência
+  - { id: freq, nome: "Frequência", grupo: "Frequência", endereco: 14, tipo: float32, escala: 1, unidade: "Hz", casas: 2 }
+
+  # Distorção harmônica
+  - { id: thd_v_a, nome: "DHT de tensão A", grupo: "Distorção harmônica", endereco: 200, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+  - { id: thd_v_b, nome: "DHT de tensão B", grupo: "Distorção harmônica", endereco: 201, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+  - { id: thd_v_c, nome: "DHT de tensão C", grupo: "Distorção harmônica", endereco: 202, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+  - { id: thd_i_a, nome: "DHT de corrente A", grupo: "Distorção harmônica", endereco: 203, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+  - { id: thd_i_b, nome: "DHT de corrente B", grupo: "Distorção harmônica", endereco: 204, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+  - { id: thd_i_c, nome: "DHT de corrente C", grupo: "Distorção harmônica", endereco: 205, tipo: uint16, escala: 0.1, unidade: "%", casas: 1, ordem_bytes: ABCD }
+
+  # Energia
+  - { id: kwh_pos, nome: "Energia ativa consumida", grupo: "Energia", endereco: 52, tipo: float32, escala: 1, unidade: "kWh", casas: 2 }
+  - { id: kwh_neg, nome: "Energia ativa fornecida", grupo: "Energia", endereco: 56, tipo: float32, escala: 1, unidade: "kWh", casas: 2, absoluto: true }
+  - { id: kvarh_ind, nome: "Energia reativa indutiva", grupo: "Energia", endereco: 54, tipo: float32, escala: 1, unidade: "kVArh", casas: 2 }
+  - { id: kvarh_cap, nome: "Energia reativa capacitiva", grupo: "Energia", endereco: 58, tipo: float32, escala: 1, unidade: "kVArh", casas: 2, absoluto: true }

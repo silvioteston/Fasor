@@ -90,6 +90,10 @@ void App::drawForm() {
     ImGui::PopStyleColor();
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {px(4), px(4)});
     Fields f(m_form.errors);
+    const auto currentMap = [&]() -> const RegisterMap* {
+        for (const auto& entry : m_service->maps()) if (entry.key == c.map) return entry.map.get();
+        return nullptr;
+    };
 
     // Esquerda: o que é e como mede. Direita: como se comunica.
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {px(14), 0});
@@ -105,10 +109,17 @@ void App::drawForm() {
         ImGui::EndTable();
     }
     if (section("Medição")) {
-        const auto& maps = m_service->maps();
-        const bool fallback = std::any_of(maps.begin(), maps.end(), [&](const MapEntry& m) { return m.key == c.map && m.map->ratios; });
-        f.text("RTC (TC)", "rtc", c.rtc, fallback ? "Só se o medidor não tiver" : "Ex.: 200/5 ou 40. Sem TC externo, 1");
-        f.text("RTP (TP)", "rtp", c.rtp, fallback ? "Só se o medidor não tiver" : "Ex.: 13800/115 ou 120. Sem TP, 1");
+        const RegisterMap* map = currentMap();
+        if (map && !map->usesRatios()) {
+            f.begin("RTC e RTP");
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextWrapped("Programadas no medidor");
+            f.end("rtc", "Este modelo já informa os valores finais");
+        } else {
+            const bool fallback = map && map->ratios;
+            f.text("RTC (TC)", "rtc", c.rtc, fallback ? "Só se o medidor não tiver" : "Ex.: 200/5 ou 40. Sem TC externo, 1");
+            f.text("RTP (TP)", "rtp", c.rtp, fallback ? "Só se o medidor não tiver" : "Ex.: 13800/115 ou 120. Sem TP, 1");
+        }
         f.begin("Tensão nominal");
         const bool medium = c.system == kMediumVoltage;
         if (ImGui::BeginCombo("##sistema", medium ? "Média tensão" : (c.system + " V").c_str())) {
@@ -133,11 +144,16 @@ void App::drawForm() {
     if (columns) ImGui::TableNextColumn();
     if (section("Comunicação")) {
         f.begin("Modelo");
-        if (ImGui::BeginCombo("##modelo", c.model.c_str())) {
+        if (ImGui::BeginCombo("##modelo", c.model.c_str(), ImGuiComboFlags_HeightLarge)) {
             for (const auto& entry : m_service->maps())
                 for (const auto& model : entry.map->models) {
                     const bool selected = entry.key == c.map && model == c.model;
                     if (ImGui::Selectable((model + " (" + entry.map->brand + ")##" + entry.key).c_str(), selected)) {
+                        // Porta e unit acompanham o modelo, a não ser que o usuário os tenha mudado.
+                        const RegisterMap* before = currentMap();
+                        if (!before || c.port == before->port) c.port = entry.map->port;
+                        if (!before || c.unit == before->unit) c.unit = entry.map->unit;
+                        if (!entry.map->usesRatios()) c.rtc = c.rtp = "1"; // os campos deixam de aparecer
                         c.map = entry.key;
                         c.model = model;
                     }

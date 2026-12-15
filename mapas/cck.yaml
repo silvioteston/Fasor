@@ -6,8 +6,16 @@
 # endereco  endereço Modbus absoluto (base 0) do primeiro registrador do parâmetro
 # tipo      float32, float32_par, int16, uint16, int32 ou uint32
 #           float32_par: dois float32 seguidos, valor = alto + baixo * 1e-6
-# escala    número, rtc, rtp ou rtc*rtp (relações de transformação do cadastro)
+# escala    número, rtc, rtp ou um produto deles, como 0.001*rtc*rtp. Sem rtc nem rtp em nenhum parâmetro,
+#           o app entende que o medidor já informa os valores no primário e não pede a RTC e a RTP
+# absoluto  true descarta o sinal (opcional)
+# ordem_bytes  no parâmetro, vale no lugar da ordem geral (opcional)
 # id        nome interno; os ids v_a, v_b e v_c são os avaliados pelo PRODIST
+
+# Em conexao: porta e unit são os sugeridos no cadastro; espera_ms é a pausa entre conectar e a primeira
+# leitura, para medidores que descartam o que chega cedo demais.
+# Em blocos: opcional: true para registradores que só alguns modelos têm. Se o medidor responder com erro,
+# os valores daquele bloco ficam vazios e o resto vale.
 
 medidor:
   marca: CCK
@@ -15,6 +23,7 @@ medidor:
 
 conexao:
   porta: 502
+  unit: 1
   timeout_ms: 3000
 
 leitura:

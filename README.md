@@ -2,7 +2,7 @@
 
 Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Linux. Sem instalador.
 
-**Em desenvolvimento.** Já dá para cadastrar medidores CCK7550 e CCK7200, ver as leituras ao vivo e
+**Em desenvolvimento.** Já dá para cadastrar medidores CCK, Kron e Embrasul, ver as leituras ao vivo e
 registrar o consumo mensal. Alertas do PRODIST, datalog e gráficos ao vivo vêm a seguir: veja o [plano](PLANO.md).
 
 ## Usar
@@ -14,6 +14,18 @@ O Fasor só lê: nunca grava no medidor. Requer OpenGL 3.0.
 
 A RTC e a RTP são as programadas no próprio medidor. As do cadastro só valem se ele não tiver nada programado, e nesse
 caso o app avisa.
+
+### Medidores
+
+| Medidor | Situação |
+| --- | --- |
+| CCK7550 | Lido em medidor real |
+| CCK7200 | Mesmo mapa do CCK7550, ainda não testado |
+| Kron Konect e Konect RW | Mapa feito pelo manual, ainda não testado |
+| Kron Mult-K | Idem. Só tem RS-485: precisa de um conversor de Modbus TCP para RTU |
+| Embrasul MD30, MD50, MD4040, MD4060, CM4040, TR4020 | Idem. Alguns firmwares só respondem em RTU sobre UDP e não funcionam direto |
+
+Antes de usar o consumo de um modelo não testado, compare as tensões, as correntes e a energia com o visor do medidor.
 
 ### Consumo mensal
 
@@ -77,4 +89,6 @@ build-win\Release\fasor-cli.exe --mapa mapas\cck.yaml --host 127.0.0.1 --porta 5
 
 ## Outros medidores
 
-Cada marca tem um arquivo em `mapas/`. O formato está explicado em [mapas/cck.yaml](mapas/cck.yaml).
+Para simular um Kron ou Embrasul, use `tools/simulador_outros.py --modelo konect` (ou `konect-rw`, `mult-k`, `embrasul`).
+
+Cada família tem um arquivo em `mapas/`. O formato está explicado em [mapas/cck.yaml](mapas/cck.yaml).

@@ -30,12 +30,15 @@ struct Parameter {
     uint16_t address = 0;
     ValueType type = ValueType::Float32;
     Scale scale;
+    std::optional<ByteOrder> byteOrder; // se for diferente da do mapa
+    bool absolute = false;              // descarta o sinal
     int decimals = 2;
 };
 
 struct RegisterBlock {
     uint16_t start = 0;
     uint16_t count = 0;
+    bool optional = false; // nem todo modelo tem: uma exceção Modbus aqui não derruba a leitura
 };
 
 // Onde o medidor guarda o TC e o TP programados: dois float32 cada, primário e secundário.
@@ -50,7 +53,9 @@ struct RegisterMap {
     std::string brand;
     std::vector<std::string> models;
     uint16_t port = 502;
+    int unit = 1; // sugerido no cadastro
     int timeoutMs = 1000;
+    int settleMs = 0; // espera entre conectar e a primeira leitura
     uint8_t function = 3;
     ByteOrder byteOrder = ByteOrder::ABCD;
     std::vector<RegisterBlock> blocks;
@@ -63,6 +68,8 @@ struct RegisterMap {
 
     // Índice em parameters, ou -1
     int indexOf(std::string_view id) const;
+    // Falso se o medidor já entrega tudo no primário, caso em que RTC e RTP não têm efeito.
+    bool usesRatios() const;
 
     // blockData[i] são os bytes do blocks[i]. O resultado segue a ordem de parameters,
     // com NaN onde o medidor não forneceu um número válido.

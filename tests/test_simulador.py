@@ -15,9 +15,10 @@ CLI = MONITOR = None
 
 
 class Simulador:
-    def __init__(self, *args, porta=0):
+    def __init__(self, *args, porta=0, programa="simulador_cck.py"):
+        fixo = ["--fixo"] if programa == "simulador_cck.py" else []
         self.proc = subprocess.Popen(
-            [sys.executable, str(RAIZ / "tools" / "simulador_cck.py"), "--porta", str(porta), "--fixo", *args],
+            [sys.executable, str(RAIZ / "tools" / programa), "--porta", str(porta), *fixo, *args],
             stdout=subprocess.PIPE, text=True)
         self.porta = re.search(r":(\d+) ", self.proc.stdout.readline()).group(1)
 
@@ -30,9 +31,9 @@ class Simulador:
         self.proc.stdout.close()
 
 
-def ler(porta, *args):
+def ler(porta, *args, mapa=MAPA):
     r = subprocess.run(
-        [CLI, "--mapa", str(MAPA), "--host", "127.0.0.1", "--porta", str(porta), "--csv", *args],
+        [CLI, "--mapa", str(mapa), "--host", "127.0.0.1", "--porta", str(porta), "--csv", *args],
         capture_output=True, text=True, encoding="utf-8", timeout=30)
     valores = [(k, float(v)) for k, v in (linha.split(";") for linha in r.stdout.splitlines())]
     return r.returncode, valores, r.stderr
@@ -160,6 +161,45 @@ class TesteSimulador(unittest.TestCase):
         with Simulador("--modo", "excecao") as sim:
             saida = self.monitorar(sim.porta, 100, 1).communicate(timeout=20)[0].split("\n")
         self.assertEqual(saida[:2], ["conectando", "erro"])
+
+
+class TesteOutrosMedidores(unittest.TestCase):
+    """Kron e Embrasul: layout dos manuais, escrito no simulador, contra os mapas distribuídos."""
+    ESPERADO = {
+        "v_a": 219.1, "v_b": 220.2, "v_c": 221.3, "i_a": 101.5, "i_b": 92.5, "i_c": 113.5,
+        "p_a": 20100, "p_b": 19200, "p_c": 22300, "p_3f": 61600,
+        "q_a": 8100, "q_b": 8200, "q_c": 8300, "q_3f": 24600,
+        "s_a": 21700, "s_b": 20900, "s_c": 23800, "s_3f": 66400,
+        "fp_a": 0.921, "fp_b": 0.932, "fp_c": 0.943, "fp_3f": 0.934, "freq": 59.98,
+        "thd_v_a": 2.1, "thd_v_b": 2.2, "thd_v_c": 2.3, "thd_i_a": 8.1, "thd_i_b": 8.2, "thd_i_c": 8.3,
+        "kwh_pos": 12345.5, "kwh_neg": 12.5, "kvarh_ind": 2345.25, "kvarh_cap": 345.75,
+    }
+    LINHA = {"v_ab": 380.4, "v_bc": 381.5, "v_ca": 382.6}
+
+    def conferir(self, modelo, mapa, extras, sem=()):
+        with Simulador("--modelo", modelo, programa="simulador_outros.py") as sim:
+            # Sem --unit: vale o do mapa. A RTC informada não pode mudar nada.
+            codigo, valores, erro = ler(sim.porta, "--rtc", "40", mapa=RAIZ / "mapas" / mapa)
+        self.assertEqual((codigo, erro), (0, ""))
+        lidos, esperado = dict(valores), self.ESPERADO | extras
+        self.assertEqual(lidos.keys(), esperado.keys())
+        for nome, valor in esperado.items():
+            if nome in sem:
+                self.assertTrue(math.isnan(lidos[nome]), nome)
+            else:
+                self.assertAlmostEqual(lidos[nome] / valor, 1, places=5, msg=nome)
+
+    def test_konect(self):
+        self.conferir("konect", "kron_konect.yaml", self.LINHA)
+
+    def test_konect_rw_sem_harmonicas_e_com_descarte_da_primeira_leitura(self):
+        self.conferir("konect-rw", "kron_konect.yaml", self.LINHA, sem=[n for n in self.ESPERADO if n.startswith("thd")])
+
+    def test_mult_k(self):
+        self.conferir("mult-k", "kron_mult-k.yaml", self.LINHA)
+
+    def test_embrasul(self):
+        self.conferir("embrasul", "embrasul.yaml", {"tp_prog": 1, "tc_prog": 40})
 
 
 if __name__ == "__main__":

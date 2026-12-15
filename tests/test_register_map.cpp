@@ -49,6 +49,7 @@ TEST_CASE("escalas") {
     CHECK(decodeOne("ABCD", "float32", raw, "rtp", 10, 3) == 661.5);
     CHECK(decodeOne("ABCD", "float32", raw, "rtc*rtp", 10, 3) == 6615);
     CHECK(decodeOne("ABCD", "float32", raw, "0.5", 10, 3) == 110.25);
+    CHECK(decodeOne("ABCD", "float32", raw, "0.5*rtc*rtp", 10, 3) == 3307.5);
 }
 
 TEST_CASE("energia em par de floats não perde a parte fracionária") {
@@ -70,6 +71,9 @@ TEST_CASE("mapa inválido é recusado") {
     rejects("XYZW", "{ id: x, nome: X, endereco: 100, tipo: float32 }");
     rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: float99 }");
     rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: float32, escala: rtx }");
+    for (const char* scale : {"0", "''", "rtc*", "rtc*rtc", "2*x"})
+        rejects("ABCD", std::string("{ id: x, nome: X, endereco: 100, tipo: float32, escala: ") + scale + " }");
+    rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: float32, ordem_bytes: XYZW }");
     rejects("ABCD", "{ id: x, nome: X, endereco: 103, tipo: float32 }"); // passa do fim do bloco
     rejects("ABCD", "{ id: x, nome: X, endereco: 99, tipo: float32 }");
     rejects("ABCD", "{ id: x, endereco: 100, tipo: float32 }"); // sem nome
@@ -80,12 +84,51 @@ TEST_CASE("mapa inválido é recusado") {
     CHECK_THROWS_AS(RegisterMap::load("nao-existe.yaml"), std::runtime_error);
 }
 
+TEST_CASE("ordem de bytes e sinal por parâmetro") {
+    const auto map = RegisterMap::parse(yamlWith("DCBA", "{ id: x, nome: X, endereco: 100, tipo: float32, absoluto: true }\n"
+                                                         "  - { id: y, nome: Y, endereco: 102, tipo: uint16, escala: 0.01, ordem_bytes: ABCD }"));
+    const auto values = map.decode({{0x00, 0x80, 0x5C, 0xC3, 0x00, 0xD2}}, 1, 1); // -220.5 e 210
+    CHECK(values[0] == 220.5);
+    CHECK(values[1] == doctest::Approx(2.1));
+}
+
+// Bytes dos exemplos dos manuais
+TEST_CASE("mapas Kron e Embrasul") {
+    const auto value = [](const RegisterMap& map, const char* id, std::vector<uint8_t> bytes) {
+        const auto& p = map.parameters.at(static_cast<size_t>(map.indexOf(id)));
+        std::vector<std::vector<uint8_t>> data;
+        for (const auto& b : map.blocks) {
+            data.emplace_back(b.count * 2u);
+            if (p.address >= b.start && p.address < b.start + b.count)
+                std::copy(bytes.begin(), bytes.end(), data.back().begin() + (p.address - b.start) * 2);
+        }
+        return map.decode(data, 40, 1).at(static_cast<size_t>(map.indexOf(id)));
+    };
+    const auto folder = std::filesystem::path(FASOR_MAPAS);
+    const auto konect = RegisterMap::load(folder / "kron_konect.yaml");
+    CHECK(konect.unit == 255);
+    CHECK(konect.settleMs == 200);
+    CHECK(value(konect, "freq", {0x00, 0x00, 0x70, 0x42}) == 60);
+    CHECK(value(konect, "v_a", {0x00, 0x00, 0x61, 0x43}) == 225);
+    const auto multK = RegisterMap::load(folder / "kron_mult-k.yaml");
+    CHECK(value(multK, "freq", {0x00, 0x00, 0x70, 0x42}) == 60);
+    const auto embrasul = RegisterMap::load(folder / "embrasul.yaml");
+    CHECK(embrasul.port == 1001);
+    CHECK(value(embrasul, "v_a", {0x38, 0x88, 0x43, 0x16}) == doctest::Approx(150.2208)); // 43163888
+    for (const auto* map : {&konect, &multK, &embrasul}) {
+        CHECK(!map->usesRatios());
+        for (const char* id : {"v_a", "v_b", "v_c", "p_3f", "fp_3f", "kwh_pos", "kwh_neg", "kvarh_ind", "kvarh_cap"}) CHECK(map->indexOf(id) >= 0);
+    }
+}
+
 TEST_CASE("mapa CCK distribuído") {
     const auto map = RegisterMap::load(std::filesystem::path(FASOR_MAPAS) / "cck.yaml");
     CHECK(map.brand == "CCK");
     CHECK(map.models == std::vector<std::string>{"CCK7550", "CCK7200"});
     CHECK(map.byteOrder == ByteOrder::CDAB);
     CHECK(map.parameters.size() == 34);
+    CHECK(map.usesRatios());
+    CHECK(map.unit == 1);
     CHECK(map.indexOf("v_a") >= 0);
     CHECK(map.indexOf("inexistente") == -1);
 }
