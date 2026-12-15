@@ -61,6 +61,7 @@ struct RegisterMap {
     std::vector<RegisterBlock> blocks;
     std::vector<Parameter> parameters;
     std::optional<RatioRegisters> ratios;
+    int memoryPort = 0; // porta sugerida da memória de massa; 0 = o app não sabe lê-la neste medidor
 
     // Lançam std::runtime_error com mensagem para o usuário se o mapa for inválido.
     static RegisterMap load(const std::filesystem::path& file);

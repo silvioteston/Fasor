@@ -25,6 +25,8 @@ Month monthOf(LocalTime time);
 
 // Mês que uma leitura fecha por padrão: até o dia 15, o anterior; depois, o próprio mês.
 Month closingMonth(LocalTime time);
+// Primeiro mês a faturar depois de uma abertura: o próprio, ou o seguinte se for nos últimos dias.
+Month openingMonth(LocalTime time);
 
 std::string formatDateTime(LocalTime time);  // 01/12/2026 08:30:00
 std::string formatDate(LocalTime time);      // 01/12/2026

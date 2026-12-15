@@ -76,16 +76,19 @@ std::string consumption(const Closing& c, size_t energy) {
     return formatNumber(c.consumption[energy], 2) + " " + kEnergies[energy].unit;
 }
 
-const Closing* previousOf(const Meter& m, const Month& month) {
-    const Closing* found = nullptr;
-    for (const auto& c : m.log.closings()) if (c.month < month) found = &c;
-    return found;
-}
-
 // O faturamento usa só a energia ativa consumida. A fornecida interessa a quem tem geração própria.
 std::vector<size_t> shownEnergies(const Meter& m) {
     if (m.config.generation == Generation::None) return {kActiveEnergy};
     return {kActiveEnergy, kSuppliedEnergy};
+}
+
+const char* originText(ReadingOrigin origin) {
+    switch (origin) {
+        case ReadingOrigin::Typed: return "Digitada";
+        case ReadingOrigin::Memory: return "Memória de massa do medidor: total acumulado menos o consumo desde essa data";
+        case ReadingOrigin::Modbus: break;
+    }
+    return "Lida do medidor por Modbus TCP";
 }
 
 std::string editText(const Closing* c, const std::vector<size_t>& energies) { return c && c->edit ? c->edit->text(energies) : std::string(); }
@@ -93,19 +96,21 @@ const char* mark(bool edited) { return edited ? "*" : ""; }
 
 // O consumo sai de duas leituras: a edição de qualquer uma o altera.
 bool usesEdited(const Meter& m, const Closing& c, const std::vector<size_t>& energies) {
-    return !editText(&c, energies).empty() || (c.months && !editText(previousOf(m, c.month), energies).empty());
+    return !editText(&c, energies).empty() || !editText(m.log.previous(c), energies).empty();
 }
 
 std::string footnotes(const Meter& m, const Closing& c) {
     const auto energies = shownEnergies(m);
-    const Closing* previous = c.months ? previousOf(m, c.month) : nullptr;
+    const Closing* previous = m.log.previous(c);
     std::string details, others;
     for (const Closing* shown : {previous, &c})
         if (const auto text = editText(shown, energies); !text.empty())
-            details += "<p>Leitura de " + monthTitle(shown->month) + ", editada em " + shortDateTime(shown->edit->at) + ": " + escaped(text) + ".</p>\n";
+            details += "<p>" + std::string(shown->kind == ReadingKind::Opening ? "Abertura" : "Leitura") + " de " + formatDate(shown->at) + ", editada em " +
+                       shortDateTime(shown->edit->at) + ": " + escaped(text) + "." +
+                       (shown == previous && !shown->note.empty() ? " Observação: " + escaped(shown->note) : "") + "</p>\n";
     for (const auto& other : m.log.closings()) // as demais que entram no gráfico
-        if (&other != previous && other.month < c.month && c.month.since(other.month) <= 12 && !editText(&other, {kActiveEnergy}).empty())
-            others += (others.empty() ? "" : ", ") + formatMonth(other.month);
+        if (&other != previous && other.at < c.at && c.month.since(other.month) <= 12 && !editText(&other, {kActiveEnergy}).empty())
+            others += (others.empty() ? "" : ", ") + formatDate(other.at);
     if (!others.empty()) details += "<p>No gráfico, também foram editadas as leituras de " + others + ".</p>\n";
     return details.empty() ? "" : "<div class=\"footnotes\"><p><b>* Houve edição manual.</b> Os valores com asterisco usam leitura alterada depois do registro.</p>\n" + details + "</div>\n";
 }
@@ -124,9 +129,9 @@ std::string chart(const Meter& m, const Month& month) {
     constexpr double kWidth = 680, kTop = 22, kBase = 122, kSlot = kWidth / 12, kBar = 24;
     double maximum = 0;
     int bars = 0;
-    for (const auto& c : m.log.closings()) {
-        const double value = c.consumption[kActiveEnergy];
-        if (c.month > month || month.since(c.month) > 11 || std::isnan(value)) continue;
+    for (int i = 0; i < 12; ++i) {
+        const double value = m.log.total(month.plus(-i)).consumption[kActiveEnergy];
+        if (std::isnan(value)) continue;
         maximum = std::max(maximum, value);
         ++bars;
     }
@@ -145,10 +150,11 @@ std::string chart(const Meter& m, const Month& month) {
         const double center = (i + 0.5) * kSlot;
         out += "<text class=\"axis\" x=\"" + number(center) + "\" y=\"137\">" + std::string(monthName(at.month)).substr(0, 3) + "</text>\n";
         if (i == 0 || at.month == 1) out += "<text class=\"axis\" x=\"" + number(center) + "\" y=\"151\">" + std::to_string(at.year) + "</text>\n";
-        const Closing* c = m.log.find(at);
-        const double value = c ? c->consumption[kActiveEnergy] : kNoValue;
+        const auto total = m.log.total(at);
+        const double value = total.consumption[kActiveEnergy];
         if (std::isnan(value)) continue;
-        const bool unsure = c->minimum || c->months > 1;
+        const bool unsure = total.unsure;
+        const bool edited = std::any_of(total.closings.begin(), total.closings.end(), [&](const Closing* c) { return usesEdited(m, *c, {kActiveEnergy}); });
         marked |= unsure;
         const double height = std::max(0.0, value / maximum * (kBase - kTop));
         const double radius = std::min(4.0, height), left = center - kBar / 2, top = kBase - height;
@@ -157,7 +163,7 @@ std::string chart(const Meter& m, const Month& month) {
                    number(top + radius) + "q0 -" + number(radius) + " " + number(radius) + " -" + number(radius) + "h" + number(kBar - 2 * radius) +
                    "q" + number(radius) + " 0 " + number(radius) + " " + number(radius) + "V" + number(kBase) + "z\"/>\n";
         out += "<text x=\"" + number(center) + "\" y=\"" + number(top - 6) + "\"" + (at == month ? " font-weight=\"700\"" : "") + ">" +
-               formatNumber(value, value < 100 ? 1 : 0) + (unsure ? "!" : "") + mark(usesEdited(m, *c, {kActiveEnergy})) + "</text>\n";
+               formatNumber(value, value < 100 ? 1 : 0) + (unsure ? "!" : "") + mark(edited) + "</text>\n";
     }
     out += "</svg>\n";
     if (marked) out += "<p class=\"muted\">! Houve reset ou acúmulo de meses: o valor não é o consumo exato daquele mês.</p>\n";
@@ -170,8 +176,12 @@ std::string row(const char* label, const std::string& value, bool wide = false) 
 
 std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     const auto& config = m.config;
-    const Closing* previous = c.months ? previousOf(m, c.month) : nullptr;
-    std::string out = "<section class=\"sheet\">\n" + header(monthTitle(c.month)) + "<h1>" + escaped(config.name) + "</h1>\n";
+    const Closing* previous = m.log.previous(c);
+    const auto cycles = m.log.total(c.month).closings;
+    std::string heading = monthTitle(c.month);
+    if (cycles.size() > 1)
+        heading += ", ciclo " + std::to_string(std::find(cycles.begin(), cycles.end(), &c) - cycles.begin() + 1) + " de " + std::to_string(cycles.size());
+    std::string out = "<section class=\"sheet\">\n" + header(heading) + "<h1>" + escaped(config.name) + "</h1>\n";
     std::string place = config.campus;
     if (!config.location.empty()) place += (place.empty() ? "" : ", ") + config.location;
     if (!place.empty()) out += "<p class=\"muted\">" + escaped(place) + "</p>\n";
@@ -184,14 +194,13 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     }
     out += "</div>\n";
     const auto notice = [&](const std::string& text) { out += "<p class=\"notice\">" + text + "</p>\n"; };
-    if (!previous) notice("Primeira leitura deste medidor: serve de ponto de partida e não tem consumo calculado.");
     if (c.minimum) notice("O medidor foi zerado ou trocado sem a leitura final: o consumo mostrado é o mínimo, e o real pode ser maior.");
     if (c.months > 1) notice("Esta leitura acumula o consumo de " + std::to_string(c.months) + " meses.");
     if (c.factorChanged) notice("O fator mudou em relação à leitura anterior. O novo vale para todo o período.");
     if (const auto warning = m.suppliedWarning(c); !warning.empty()) notice(escaped(warning) + ".");
 
     const auto energies = shownEnergies(m);
-    out += "<h2>Leituras do medidor</h2>\n<table><thead><tr><th>Energia</th><th class=\"n\">Anterior" + std::string(mark(!editText(previous, energies).empty())) +
+    out += std::string("<h2>Leituras do medidor</h2>\n<table><thead><tr><th>Energia</th><th class=\"n\">") + (previous && previous->kind == ReadingKind::Opening ? "Abertura" : "Anterior") + std::string(mark(!editText(previous, energies).empty())) +
            (previous ? "<br>" + shortDateTime(previous->at) : std::string()) + "</th><th class=\"n\">Atual" + mark(!editText(&c, energies).empty()) + "<br>" + shortDateTime(c.at) +
            "</th><th class=\"n\">Fator</th><th class=\"n\">Consumo" + mark(usesEdited(m, c, energies)) + "</th></tr></thead><tbody>\n";
     for (const size_t k : energies) {
@@ -222,19 +231,22 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     std::string model = config.model;
     if (m.map && model.find(m.map->brand) == std::string::npos) model = m.map->brand + " " + model;
     out += "<h2>Medidor e leitura</h2>\n<dl>\n" + row("Modelo", model) + row("Situação", c.status()) + row("Fator", factor, true) +
-           row("Origem da leitura", std::string(c.manual ? "Digitada" : "Lida do medidor por Modbus TCP") + (editText(&c, energies).empty() ? "" : ", editada depois do registro"), true) +
-           row("Observação", c.note, true) + "</dl>\n";
+           row("Origem da leitura", std::string(originText(c.origin)) + (editText(&c, energies).empty() ? "" : ", editada depois do registro"), true) +
+           row("Observação", c.note, true) +
+           (previous && previous->origin == ReadingOrigin::Memory // calculada, e com as falhas do período na observação
+                ? row(previous->kind == ReadingKind::Opening ? "Abertura" : "Anterior", "Da memória de massa do medidor" + (previous->note.empty() ? "" : ". " + previous->note), true)
+                : "") + "</dl>\n";
     return out + footnotes(m, c) + footer(now) + "</section>\n";
 }
 
 } // namespace
 
-std::string monthlyReport(const Meter& meter, const Month& month, LocalTime now) {
-    const std::string title = "Consumo de " + monthTitle(month) + ", " + meter.config.name;
+std::string monthlyReport(const Meter& meter, const Closing& closing, LocalTime now) {
+    const std::string title = "Consumo de " + monthTitle(closing.month) + ", " + meter.config.name;
     std::string out = "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<title>" + escaped(title) + "</title>\n<style>" +
                       kStyle + "</style>\n</head>\n<body>\n<div class=\"bar\"><button onclick=\"print()\">Imprimir</button>"
                       "<span>Para salvar em PDF, escolha \"Salvar como PDF\" na impressora.</span></div>\n";
-    if (const Closing* c = meter.log.find(month)) out += meterSheet(meter, *c, now);
+    out += meterSheet(meter, closing, now);
     return out + "</body>\n</html>\n";
 }
 

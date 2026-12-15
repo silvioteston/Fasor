@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.4 LANGUAGES C CXX)
+project(Fasor VERSION 0.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,7 +53,11 @@ add_custom_target(fasor_versao
     COMMENT "Versão a partir do Git" VERBATIM)
 
 add_library(fasor_nucleo STATIC
+    src/rede/TcpClient.cpp
     src/modbus/ModbusClient.cpp
+    src/cck/CckClient.cpp
+    src/cck/MassMemory.cpp
+    src/cck/MemoryDownload.cpp
     src/medidor/RegisterMap.cpp
     src/medidor/MeterReader.cpp
     src/medidor/MeterWorker.cpp
@@ -178,7 +182,7 @@ if(FASOR_TESTES)
     )
     FetchContent_MakeAvailable(doctest)
 
-    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp tests/test_dados.cpp)
+    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp tests/test_dados.cpp tests/test_cck.cpp)
     target_link_libraries(fasor-testes PRIVATE fasor_nucleo doctest::doctest)
     target_compile_definitions(fasor-testes PRIVATE FASOR_MAPAS="${CMAKE_SOURCE_DIR}/mapas")
     add_test(NAME unidade COMMAND fasor-testes)

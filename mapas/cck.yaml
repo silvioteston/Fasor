@@ -41,6 +41,11 @@ relacoes:
   tp: [1144, 1146]
   tc: [1148, 1150]
 
+# Memória de massa, por um protocolo próprio do fabricante e só de leitura. Seção opcional.
+memoria_massa:
+  protocolo: cck
+  porta: 5003           # sugerida no cadastro
+
 parametros:
   # Tensões
   - { id: v_a, nome: "Tensão A", grupo: "Tensões", endereco: 1026, tipo: float32, escala: rtp, unidade: "V", casas: 1 }

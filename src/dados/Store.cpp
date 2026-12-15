@@ -13,11 +13,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kVersion = 1; // ao mudar as tabelas, acrescentar um passo em Store::Store
+constexpr int kVersion = 2; // ao mudar as tabelas, acrescentar um passo em Store::Store
 constexpr size_t kBackups = 10;
 
-// As colunas de energia seguem kEnergies. STRICT impede gravar texto em coluna de número.
-constexpr const char* kTables = R"(
+// Versão 1: não mudar, porque há bancos criados com ela. As colunas de energia seguem kEnergies. STRICT impede gravar texto em coluna de número.
+constexpr const char* kVersion1 = R"(
 CREATE TABLE medidores (
     id INTEGER PRIMARY KEY,
     nome TEXT NOT NULL,
@@ -76,10 +76,60 @@ CREATE TABLE leituras_anteriores (
 CREATE INDEX leituras_anteriores_mes ON leituras_anteriores (medidor, ano, mes);
 )";
 
-constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao";
+// Versão 2: as leituras passam a ter tipo e deixam de ser uma por mês. A primeira de cada medidor vira a
+// abertura. No histórico, leitura é o id em leituras; negativo se ela tinha sido excluída antes da mudança.
+// memoria_massa: intervalos de 5 minutos, no relógio do medidor e no secundário, sem a RTC e a RTP.
+constexpr const char* kVersion2 = R"(
+ALTER TABLE leituras RENAME TO leituras_por_mes;
+CREATE TABLE leituras (
+    id INTEGER PRIMARY KEY,
+    medidor INTEGER NOT NULL REFERENCES medidores(id),
+    tipo TEXT NOT NULL,
+    ano INTEGER NOT NULL,
+    mes INTEGER NOT NULL,
+    lida_em TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    fator REAL NOT NULL,
+    fator_origem TEXT NOT NULL,
+    reset INTEGER NOT NULL,
+    observacao TEXT NOT NULL,
+    ativa_leitura REAL, ativa_final_antes REAL, ativa_inicial_depois REAL,
+    fornecida_leitura REAL, fornecida_final_antes REAL, fornecida_inicial_depois REAL,
+    indutiva_leitura REAL, indutiva_final_antes REAL, indutiva_inicial_depois REAL,
+    capacitiva_leitura REAL, capacitiva_final_antes REAL, capacitiva_inicial_depois REAL
+) STRICT;
+INSERT INTO leituras SELECT NULL, medidor, 'leitura', ano, mes, lida_em, origem, fator, fator_origem, reset, observacao,
+    ativa_leitura, ativa_final_antes, ativa_inicial_depois, fornecida_leitura, fornecida_final_antes, fornecida_inicial_depois,
+    indutiva_leitura, indutiva_final_antes, indutiva_inicial_depois, capacitiva_leitura, capacitiva_final_antes, capacitiva_inicial_depois
+    FROM leituras_por_mes ORDER BY medidor, ano, mes;
+DROP TABLE leituras_por_mes;
+CREATE INDEX leituras_medidor ON leituras (medidor);
+
+ALTER TABLE leituras_anteriores ADD COLUMN leitura INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE leituras_anteriores ADD COLUMN tipo TEXT NOT NULL DEFAULT 'leitura';
+UPDATE leituras_anteriores AS a SET leitura = coalesce(
+    (SELECT id FROM leituras l WHERE l.medidor = a.medidor AND l.ano = a.ano AND l.mes = a.mes),
+    (SELECT -min(id) FROM leituras_anteriores b WHERE b.medidor = a.medidor AND b.ano = a.ano AND b.mes = a.mes));
+DROP INDEX leituras_anteriores_mes;
+CREATE INDEX leituras_anteriores_leitura ON leituras_anteriores (leitura);
+
+ALTER TABLE medidores ADD COLUMN porta_memoria INTEGER NOT NULL DEFAULT 5003;
+CREATE TABLE memoria_massa (
+    medidor INTEGER NOT NULL REFERENCES medidores(id),
+    inicio TEXT NOT NULL,
+    energia_wh REAL NOT NULL,
+    tensao_a REAL NOT NULL,
+    PRIMARY KEY (medidor, inicio)
+) STRICT, WITHOUT ROWID;
+
+UPDATE leituras SET tipo = 'abertura', reset = 0, ano = ano + (mes = 12), mes = mes % 12 + 1
+    WHERE id IN (SELECT min(id) FROM leituras GROUP BY medidor);
+)";
+
+constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria";
 
 std::string closingColumns() {
-    std::string text = "ano, mes, lida_em, origem, fator, fator_origem, reset, observacao";
+    std::string text = "tipo, ano, mes, lida_em, origem, fator, fator_origem, reset, observacao";
     for (const auto& e : kEnergies)
         for (const char* part : {"_leitura", "_final_antes", "_inicial_depois"}) text += std::string(", ") + e.column + part;
     return text;
@@ -107,7 +157,7 @@ std::string now() { return isoDateTime(toLocal(std::chrono::system_clock::now())
 
 void bindMeter(Statement& s, const MeterConfig& m) {
     s.bind(m.name).bind(m.campus).bind(m.location).bind(m.map).bind(m.model).bind(m.host).bind(m.port).bind(m.unit).bind(m.rtc).bind(m.rtp)
-        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation));
+        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation)).bind(m.memoryPort);
 }
 
 MeterConfig readMeter(Statement& s) {
@@ -127,23 +177,27 @@ MeterConfig readMeter(Statement& s) {
     m.voltageKind = voltageKindFrom(s.text());
     m.intervalS = static_cast<int>(s.integer());
     m.generation = generationFrom(s.text());
+    m.memoryPort = static_cast<int>(s.integer());
     if (const auto errors = validate(m); !errors.empty())
         throw std::runtime_error("Cadastro inválido do medidor '" + m.name + "': " + errors.begin()->second);
     return m;
 }
 
 void bindClosing(Statement& s, const Closing& c) {
-    s.bind(c.month.year).bind(c.month.month).bind(isoDateTime(c.at)).bind(c.manual ? "manual" : "modbus").bind(c.factor)
+    s.bind(readingKindName(c.kind)).bind(c.month.year).bind(c.month.month).bind(isoDateTime(c.at)).bind(readingOriginName(c.origin)).bind(c.factor)
         .bind(factorSourceName(c.factorSource)).bind(c.restarted ? 1 : 0).bind(c.note);
     for (size_t k = 0; k < kEnergies.size(); ++k) s.bind(c.raw[k]).bind(c.lastOld[k]).bind(c.firstNew[k]);
 }
 
+// As colunas são o id e closingColumns().
 Closing readClosing(Statement& s) {
     Closing c;
+    c.id = static_cast<int>(s.integer());
+    c.kind = readingKindFrom(s.text());
     c.month.year = static_cast<int>(s.integer());
     c.month.month = static_cast<int>(s.integer());
     c.at = fromIso(s.text());
-    c.manual = s.text() == "manual";
+    c.origin = readingOriginFrom(s.text());
     c.factor = s.number();
     c.factorSource = factorSourceFrom(s.text());
     c.restarted = s.integer() != 0;
@@ -161,11 +215,11 @@ bool sameReading(const Closing& a, const Closing& b) {
     const auto same = [](double x, double y) { return x == y || (std::isnan(x) && std::isnan(y)); };
     for (size_t k = 0; k < kEnergies.size(); ++k)
         if (!same(a.raw[k], b.raw[k]) || !same(a.lastOld[k], b.lastOld[k]) || !same(a.firstNew[k], b.firstNew[k])) return false;
-    return a.at == b.at && a.manual == b.manual && a.factor == b.factor && a.factorSource == b.factorSource &&
+    return a.kind == b.kind && a.month == b.month && a.at == b.at && a.origin == b.origin && a.factor == b.factor && a.factorSource == b.factorSource &&
            a.restarted == b.restarted && a.note == b.note;
 }
 
-// O que mudou nos números de uma leitura. A observação não conta.
+// O que mudou nos números de uma leitura. A observação e o tipo não contam.
 std::vector<ClosingEdit::Change> differences(const Closing& a, const Closing& b) {
     std::vector<ClosingEdit::Change> changes;
     for (size_t k = 0; k < kEnergies.size(); ++k) {
@@ -189,11 +243,11 @@ std::optional<ClosingEdit> editOf(const Closing& current, const std::vector<Clos
     if (changes.empty()) return std::nullopt;
     const Closing* original = &changes.back().before;
     for (const auto& c : changes)
-        if (!c.before.manual) {
+        if (!c.before.typed()) {
             original = &c.before;
             break;
         }
-    if (!current.manual && current.at != original->at) return std::nullopt; // foi lida de novo do medidor
+    if (!current.typed() && current.at != original->at) return std::nullopt; // foi lida de novo do medidor
     ClosingEdit edit;
     edit.changes = differences(*original, current);
     if (edit.changes.empty()) return std::nullopt;
@@ -215,18 +269,23 @@ Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
     }();
     if (version > kVersion) throw std::runtime_error("O banco de dados é de uma versão mais nova do Fasor. Atualize o programa");
     m_db.run("PRAGMA foreign_keys = ON");
-    if (version == 0) {
-        Transaction t(m_db); // criar e importar é uma coisa só: se falhar, a próxima abertura tenta de novo
-        createTables();
-        importLegacy();
-        m_db.run("PRAGMA user_version = " + std::to_string(kVersion));
-        t.commit();
-    } else {
-        backUp();
+    if (version > 0) backUp();
+    if (version == kVersion) return;
+    if (version > 0) {
+        const auto copy = m_dir / "copias" / ("antes-da-versao-" + std::to_string(kVersion) + ".db");
+        try {
+            copyTo(copy);
+        } catch (const std::exception& e) {
+            throw std::runtime_error(std::string("Não foi possível guardar uma cópia antes de atualizar o banco de dados: ") + e.what());
+        }
     }
+    Transaction t(m_db); // tudo ou nada: se falhar, a próxima abertura tenta de novo
+    if (version < 1) m_db.run(kVersion1);
+    if (version < 2) m_db.run(kVersion2);
+    if (version == 0) importLegacy();
+    m_db.run("PRAGMA user_version = " + std::to_string(kVersion));
+    t.commit();
 }
-
-void Store::createTables() { m_db.run(kTables); }
 
 void Store::importLegacy() {
     std::error_code ec;
@@ -243,9 +302,10 @@ void Store::importLegacy() {
         const auto csv = m_dir / "consumo" / fromUtf8(fileNameFor(config.name) + ".csv");
         if (!fs::exists(csv, ec)) continue;
         try {
-            const auto log = ConsumptionLog::fromCsv(csv);
-            writeLog(id, {}, log);
-            readings += log.closings().size();
+            auto closings = ConsumptionLog::fromCsv(csv).closings();
+            for (auto& c : closings) c.id += static_cast<int>(readings); // no arquivo, os ids vão de 1 em diante
+            readings += closings.size();
+            writeLog(id, {}, ConsumptionLog(std::move(closings)));
         } catch (const std::exception& e) {
             throw std::runtime_error(std::string("Não foi possível importar o consumo: ") + e.what());
         }
@@ -256,6 +316,21 @@ void Store::importLegacy() {
                         " O fasor.yaml e a pasta consumo ficaram como estavam e não são mais usados.");
 }
 
+void Store::copyTo(const fs::path& file) {
+    std::error_code ec;
+    {
+        // Uma cópia de um banco danificado expulsaria as boas.
+        Statement check(m_db, "PRAGMA quick_check(1)");
+        if (!check.step() || check.text() != "ok") throw std::runtime_error("O arquivo do banco de dados está danificado");
+    } // o VACUUM exige que não haja outro comando aberto
+    fs::create_directories(file.parent_path(), ec);
+    auto temporary = file;
+    temporary += ".tmp";
+    fs::remove(temporary, ec);
+    Statement(m_db, "VACUUM INTO ?").bind(toUtf8(temporary)).run();
+    fs::rename(temporary, file);
+}
+
 // Uma cópia por dia, na primeira abertura, guardando as últimas.
 void Store::backUp() {
     const auto folder = m_dir / "copias";
@@ -263,17 +338,7 @@ void Store::backUp() {
     std::error_code ec;
     if (fs::exists(copy, ec)) return;
     try {
-        // Uma cópia de um banco danificado expulsaria as boas.
-        {
-            Statement check(m_db, "PRAGMA quick_check(1)");
-            if (!check.step() || check.text() != "ok") throw std::runtime_error("O arquivo do banco de dados está danificado");
-        } // o VACUUM exige que não haja outro comando aberto
-        fs::create_directories(folder, ec);
-        auto temporary = copy;
-        temporary += ".tmp";
-        fs::remove(temporary, ec);
-        Statement(m_db, "VACUUM INTO ?").bind(toUtf8(temporary)).run();
-        fs::rename(temporary, copy);
+        copyTo(copy);
     } catch (const std::exception& e) {
         m_notices.push_back(std::string("Não foi possível fazer a cópia de segurança de hoje: ") + e.what() + ".");
         return;
@@ -328,17 +393,15 @@ void Store::updateMeter(int id, const MeterConfig& config) {
 void Store::removeMeter(int id) { Statement(m_db, "UPDATE medidores SET excluido_em = ? WHERE id = ?").bind(now()).bind(id).run(); }
 
 ConsumptionLog Store::log(int id) {
-    Statement s(m_db, "SELECT " + closingColumns() + " FROM leituras WHERE medidor = ? ORDER BY ano, mes");
+    Statement s(m_db, "SELECT id, " + closingColumns() + " FROM leituras WHERE medidor = ? ORDER BY lida_em");
     s.bind(id);
     std::vector<Closing> closings;
     while (s.step()) closings.push_back(readClosing(s));
-    Statement altered(m_db, "SELECT DISTINCT ano, mes FROM leituras_anteriores WHERE medidor = ?");
+    Statement altered(m_db, "SELECT DISTINCT leitura FROM leituras_anteriores WHERE medidor = ?");
     altered.bind(id);
     while (altered.step()) {
-        Month month;
-        month.year = static_cast<int>(altered.integer());
-        month.month = static_cast<int>(altered.integer());
-        for (auto& c : closings) if (c.month == month) c.edit = editOf(c, closingChanges(id, month));
+        const int readingId = static_cast<int>(altered.integer());
+        for (auto& c : closings) if (c.id == readingId) c.edit = editOf(c, closingChanges(readingId));
     }
     return ConsumptionLog(std::move(closings));
 }
@@ -346,49 +409,72 @@ ConsumptionLog Store::log(int id) {
 void Store::writeLog(int id, const ConsumptionLog& before, const ConsumptionLog& after) {
     const auto columns = closingColumns();
     for (const auto& old : before.closings()) {
-        const Closing* current = after.find(old.month);
+        const Closing* current = after.find(old.id);
         if (current && sameReading(old, *current)) continue;
-        Statement s(m_db, "INSERT INTO leituras_anteriores (alterada_em, acao, medidor, " + columns + ") VALUES (?, ?, ?, " + placeholders(columns) + ")");
-        s.bind(now()).bind(current ? "corrigida" : "excluida").bind(id);
+        Statement s(m_db, "INSERT INTO leituras_anteriores (alterada_em, acao, medidor, leitura, " + columns + ") VALUES (?, ?, ?, ?, " + placeholders(columns) + ")");
+        s.bind(now()).bind(current ? "corrigida" : "excluida").bind(id).bind(old.id);
         bindClosing(s, old);
         s.run();
-        if (!current) Statement(m_db, "DELETE FROM leituras WHERE medidor = ? AND ano = ? AND mes = ?").bind(id).bind(old.month.year).bind(old.month.month).run();
+        if (!current) Statement(m_db, "DELETE FROM leituras WHERE id = ?").bind(old.id).run();
     }
     for (const auto& c : after.closings()) {
-        const Closing* old = before.find(c.month);
+        const Closing* old = before.find(c.id);
         if (old && sameReading(*old, c)) continue;
-        Statement s(m_db, "INSERT OR REPLACE INTO leituras (medidor, " + columns + ") VALUES (?, " + placeholders(columns) + ")");
-        s.bind(id);
+        Statement s(m_db, "INSERT OR REPLACE INTO leituras (id, medidor, " + columns + ") VALUES (?, ?, " + placeholders(columns) + ")");
+        s.bind(c.id).bind(id);
         bindClosing(s, c);
         s.run();
     }
 }
 
+// Quem exclui e registra de novo no mesmo mês continua com o histórico da leitura excluída: senão, seria um
+// jeito de editar sem deixar marca.
+int Store::readingIdFor(int id, const Closing& closing) {
+    Statement erased(m_db, "SELECT leitura FROM leituras_anteriores WHERE medidor = ? AND ano = ? AND mes = ? AND acao = 'excluida' "
+                           "AND (tipo = 'abertura') = ? AND leitura NOT IN (SELECT id FROM leituras) ORDER BY id DESC LIMIT 1");
+    erased.bind(id).bind(closing.month.year).bind(closing.month.month).bind(closing.kind == ReadingKind::Opening ? 1 : 0);
+    if (erased.step()) return static_cast<int>(erased.integer());
+    Statement last(m_db, "SELECT 1 + max(0, (SELECT coalesce(max(id), 0) FROM leituras), (SELECT coalesce(max(leitura), 0) FROM leituras_anteriores))");
+    last.step();
+    return static_cast<int>(last.integer());
+}
+
 ConsumptionLog Store::putClosing(int id, const Closing& closing) {
     Transaction t(m_db);
     const auto before = log(id); // do banco, e não da tela: pode haver outro Fasor aberto
+    auto added = closing;
+    if (!added.id) added.id = readingIdFor(id, closing);
+    else if (!before.find(added.id)) throw std::runtime_error("Esta leitura não existe mais");
     auto after = before;
-    after.put(closing);
+    after.put(added);
     writeLog(id, before, after);
     after = log(id); // com a marca de edição
     t.commit();
     return after;
 }
 
-ConsumptionLog Store::eraseClosing(int id, const Month& month) {
+ConsumptionLog Store::eraseClosing(int id, int readingId) {
     Transaction t(m_db);
     const auto before = log(id);
     auto after = before;
-    after.erase(month);
+    after.erase(readingId);
     writeLog(id, before, after);
     after = log(id); // com a marca de edição
     t.commit();
     return after;
 }
 
-std::vector<ClosingChange> Store::closingChanges(int id, const Month& month) {
-    Statement s(m_db, "SELECT alterada_em, acao, " + closingColumns() + " FROM leituras_anteriores WHERE medidor = ? AND ano = ? AND mes = ? ORDER BY id DESC");
-    s.bind(id).bind(month.year).bind(month.month);
+void Store::putMemory(int id, const std::vector<MemoryInterval>& intervals) {
+    Transaction t(m_db);
+    for (const auto& i : intervals)
+        Statement(m_db, "INSERT OR REPLACE INTO memoria_massa (medidor, inicio, energia_wh, tensao_a) VALUES (?, ?, ?, ?)")
+            .bind(id).bind(isoDateTime(i.start)).bind(i.energy).bind(i.voltage).run();
+    t.commit();
+}
+
+std::vector<ClosingChange> Store::closingChanges(int readingId) {
+    Statement s(m_db, "SELECT alterada_em, acao, leitura, " + closingColumns() + " FROM leituras_anteriores WHERE leitura = ? ORDER BY id DESC");
+    s.bind(readingId);
     std::vector<ClosingChange> changes;
     while (s.step()) {
         ClosingChange c;

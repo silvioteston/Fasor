@@ -40,6 +40,7 @@ struct MeterConfig {
     VoltageKind voltageKind = VoltageKind::PhaseNeutral;
     Generation generation = Generation::None;
     int intervalS = 10; // 1 s a 1 h
+    int memoryPort = 5003; // da memória de massa, nos modelos em que o app a lê
 
     bool operator==(const MeterConfig&) const = default;
 };

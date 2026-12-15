@@ -1,5 +1,6 @@
 // Lê um medidor pela linha de comando, para testar comunicação e mapas sem a interface.
 
+#include "cck/MemoryDownload.h"
 #include "medidor/MeterReader.h"
 
 #include <charconv>
@@ -27,6 +28,8 @@ constexpr const char* kUsage =
     "  --timeout N     prazo de resposta em ms (padrão: o do mapa)\n"
     "  --leituras N    quantidade de leituras; 0 = sem fim (padrão: 1)\n"
     "  --intervalo X   segundos entre leituras (padrão: 1)\n"
+    "  --memoria DATA  calcula, pela memória de massa, o acumulador em \"dd/mm/aaaa hh:mm\" (só CCK)\n"
+    "  --porta-memoria N  porta da memória de massa (padrão: a do mapa)\n"
     "  --csv           saída id;valor, para scripts\n"
     "Retorno: 0 = ok, 1 = uso ou mapa inválido, 2 = falha de comunicação\n";
 
@@ -75,6 +78,36 @@ void print(const RegisterMap& map, const Reading& reading, bool csv) {
     std::printf("\nResposta em %d ms\n", reading.responseMs);
 }
 
+// Acumulador do medidor, no primário, em um instante que a memória de massa ainda guarda
+int printMemory(const RegisterMap& map, MeterReader& reader, const MeterConnection& connection, uint16_t port, LocalTime at) {
+    MemoryDownload download(connection.host, port, connection.unit, at);
+    std::optional<double> counter;
+    std::string shown;
+    double factor = 1;
+    for (;;) {
+        const auto status = download.status();
+        if (!status.message.empty() && status.message != shown) std::fprintf(stderr, "%s\n", (shown = status.message).c_str());
+        if (status.readAt && !counter) {
+            Reading reading;
+            const int active = map.indexOf("kwh_pos");
+            if (active < 0 || reader.read(reading) != NetStatus::Ok) throw std::runtime_error("Sem o acumulador por Modbus. " + reader.lastError());
+            counter = reading.values[static_cast<size_t>(active)];
+            const auto& scale = map.parameters[static_cast<size_t>(active)].scale;
+            factor = (scale.rtc ? reading.rtc.value : 1) * (scale.rtp ? reading.rtp.value : 1);
+        }
+        if (!status.running) {
+            if (!status.result) return 2;
+            const auto& memory = *status.result;
+            std::printf("Relógio do medidor: %s, %+lld s em relação ao computador\n", formatDateTime(memory.clock).c_str(), static_cast<long long>(memory.clockError().count()));
+            std::printf("Energia ativa consumida agora: %.3f kWh\n", *counter);
+            std::printf("Energia ativa consumida em %s: %.3f kWh\n", formatDateTime(at).c_str(), *counter - memory.energySince(at) * factor);
+            if (const int missing = memory.missingSince(at)) std::printf("Intervalos sem registro: %d, em %s\n", missing, memory.missingText(at).c_str());
+            return 0;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -87,6 +120,8 @@ int main(int argc, char** argv) {
         int port = 0, unit = -1, timeoutMs = 0, readings = 1;
         double interval = 1.0;
         bool csv = false;
+        std::optional<LocalTime> memoryAt;
+        int memoryPort = 0;
         for (int i = 1; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--csv") { csv = true; continue; }
@@ -102,6 +137,12 @@ int main(int argc, char** argv) {
             else if (option == "--rtp") connection.rtp = number(option, value, 1e-6, 1e6);
             else if (option == "--leituras") readings = integer(option, value, 0, 1000000000);
             else if (option == "--intervalo") interval = number(option, value, 0, 86400);
+            else if (option == "--porta-memoria") memoryPort = integer(option, value, 1, 65535);
+            else if (option == "--memoria") {
+                memoryAt = parseDateTime(value);
+                if (!memoryAt || memoryAt->time_since_epoch() % MassMemory::kStep != std::chrono::seconds(0))
+                    throw std::runtime_error("Data inválida. Use dd/mm/aaaa hh:mm, com minutos múltiplos de 5");
+            }
             else throw std::runtime_error("Opção desconhecida: " + option);
         }
         if (mapFile.empty() || connection.host.empty()) {
@@ -115,12 +156,18 @@ int main(int argc, char** argv) {
         connection.timeoutMs = timeoutMs ? timeoutMs : map->timeoutMs;
         MeterReader reader(map, connection);
 
+        if (memoryAt) {
+            if (!memoryPort) memoryPort = map->memoryPort;
+            if (!memoryPort) throw std::runtime_error("Este mapa não tem a memória de massa");
+            return printMemory(*map, reader, connection, static_cast<uint16_t>(memoryPort), *memoryAt);
+        }
+
         bool failed = false;
         std::string lastWarning;
         for (int n = 0; readings == 0 || n < readings; ++n) {
             if (n > 0) std::this_thread::sleep_for(std::chrono::duration<double>(interval));
             Reading reading;
-            if (reader.read(reading) == ModbusStatus::Ok) {
+            if (reader.read(reading) == NetStatus::Ok) {
                 print(*map, reading, csv);
                 if (const auto warning = ratioWarning(reading.rtc, reading.rtp); !warning.empty() && warning != lastWarning)
                     std::fprintf(stderr, "Aviso: %s\n", (lastWarning = warning).c_str());

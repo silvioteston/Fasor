@@ -25,13 +25,15 @@ private:
         bool opening = false;
     };
 
-    // Registro da leitura mensal de um medidor
+    // Registro ou correção de uma leitura
     struct ClosingForm {
         int meterId = 0;
+        int readingId = 0; // 0 = leitura nova
+        ReadingKind kind = ReadingKind::Normal;
         int year = 0, month = 0;
-        bool manual = false;
-        bool existing = false; // aberto a partir de uma leitura já registrada
+        ReadingOrigin origin = ReadingOrigin::Modbus;
         std::string date;
+        std::string memoryDate; // instante pedido à memória de massa
         std::string factor;
         std::string knownFactor; // o sugerido; se for mudado, vira digitado
         FactorSource factorSource = FactorSource::Registry;
@@ -57,7 +59,7 @@ private:
     void drawAbout();
 
     void openForm(const Meter* meter);
-    void openClosing(const Meter& meter, const Month& month);
+    void openClosing(const Meter& meter, const Closing* existing); // nulo = leitura nova
 
     std::unique_ptr<MeterService> m_service; // nulo se o banco não abriu
     std::string m_fatal;

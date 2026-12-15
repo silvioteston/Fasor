@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Config.h"
+#include "cck/MassMemory.h"
 #include "consumo/ConsumptionLog.h"
 #include "dados/Database.h"
 
@@ -14,7 +15,7 @@ struct StoredMeter {
     ConsumptionLog log;
 };
 
-// Como uma leitura mensal estava antes de ser corrigida ou excluída
+// Como uma leitura estava antes de ser corrigida ou excluída
 struct ClosingChange {
     LocalTime at{};
     bool erased = false;
@@ -38,16 +39,20 @@ public:
     ConsumptionLog log(int id);
     // Devolvem o histórico já alterado. A versão anterior de cada leitura vai para closingChanges.
     ConsumptionLog putClosing(int id, const Closing& closing);
-    ConsumptionLog eraseClosing(int id, const Month& month);
-    std::vector<ClosingChange> closingChanges(int id, const Month& month); // da mais nova para a mais antiga
+    ConsumptionLog eraseClosing(int id, int readingId);
+    std::vector<ClosingChange> closingChanges(int readingId); // da mais nova para a mais antiga
+
+    // Guarda o que foi baixado da memória de massa, no lugar do que já houver dos mesmos intervalos.
+    void putMemory(int id, const std::vector<MemoryInterval>& intervals);
 
     // O que o usuário precisa saber sobre a abertura: importação, falha na cópia de segurança
     const std::vector<std::string>& notices() const { return m_notices; }
 
 private:
-    void createTables();
     void importLegacy();
     void backUp();
+    void copyTo(const std::filesystem::path& file);
+    int readingIdFor(int id, const Closing& closing);
     void writeLog(int id, const ConsumptionLog& before, const ConsumptionLog& after);
 
     std::filesystem::path m_dir;

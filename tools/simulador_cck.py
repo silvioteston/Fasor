@@ -7,8 +7,11 @@ propósito, sem ler mapas/cck.yaml: assim um erro no mapa aparece nos testes.
   python tools/simulador_cck.py --porta 5020
   python tools/simulador_cck.py --tensao 235        tensão crítica em 380/220
   python tools/simulador_cck.py --modo mudo         aceita a conexão e não responde
+  python tools/simulador_cck.py --porta-memoria 5003   responde também à memória de massa, com carga constante.
+                                                       Use também --rtc: sem ela, a energia não cabe no protocolo
 """
 import argparse
+import datetime
 import math
 import random
 import socketserver
@@ -21,11 +24,13 @@ FLOATS = 64  # 128 registradores; o firmware antigo só tem os 61 primeiros
 
 
 class Medidor:
-    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado, invertido):
+    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado, invertido, kwh=12345.678901, relogio=0, falha=None):
         self.programado = programado
         self.tensao, self.corrente = tensao, corrente
         self.rtc, self.rtp, self.fixo = rtc, rtp, fixo
-        self.kwh = 12345.678901
+        self.kwh = kwh
+        self.relogio = datetime.timedelta(minutes=relogio)
+        self.falha = falha  # (início, fim) do trecho sem registro
         self.invertido = invertido
         self.fornecida = 54321.0 if self.invertido else 0.0
         self.kvarh = 2345.678901
@@ -76,6 +81,14 @@ class Medidor:
             # Como no firmware 3.5 real: no TC, o secundário vem antes do primário.
             f[60:64] = [380 * self.rtp, 380, 5, 5 * self.rtc] if self.programado else [1, 1, 1, 1]
             return f
+
+    def agora(self):
+        return datetime.datetime.now() + self.relogio
+
+    def consumo(self, segundos):
+        """Consumo médio no secundário, em 0,1 Wh, que é a unidade da memória de massa."""
+        w = self.tensao * self.corrente * (0.92 + 0.99 * 0.9 * 0.95 + 1.01 * 1.1 * 0.90) / (self.rtc * self.rtp)
+        return round(w * segundos / 360)
 
     def bytes(self):
         saida = bytearray()
@@ -137,6 +150,44 @@ class Conexao(socketserver.BaseRequestHandler):
         return bytes((funcao, len(dados))) + dados
 
 
+class ConexaoMemoria(Conexao):
+    """Protocolo próprio da CCK. Escrito aqui de propósito, sem usar tools/cck_protocolo.py nem o código do app."""
+
+    def handle(self):
+        medidor = self.server.medidor
+        try:
+            while True:
+                tamanho = struct.unpack(">H", self.receber(12)[10:])[0]
+                corpo = self.receber(tamanho)[3:-4].replace(b"\x10\x10", b"\x10")
+                if self.server.quedas > 0:
+                    self.server.quedas -= 1
+                    return
+                agora = medidor.agora()
+                eco, dados = corpo[:3], corpo[3:]
+                if corpo[1:3] == b"\x4d\x01":
+                    resposta = bytearray(220)
+                    resposta[:6] = agora.day, agora.month, agora.year % 100, agora.hour, agora.minute, agora.second
+                    segundos = agora.minute % 15 * 60 + agora.second
+                    struct.pack_into("<H", resposta, 108, medidor.consumo(segundos))
+                elif corpo[1:3] == b"\x4d\x04":
+                    inicio = agora - datetime.timedelta(days=34)
+                    resposta = bytes((inicio.day, inicio.month, inicio.year % 100, agora.day, agora.month, agora.year % 100, 35))
+                elif corpo[1:3] == b"\x4d\x05":
+                    dia = datetime.datetime(2000 + dados[2], dados[1], dados[0])
+                    quantidade = min(288, max(0, int((agora - dia).total_seconds() // 300)))
+                    valores = []
+                    for i in range(quantidade):
+                        inicio = dia + datetime.timedelta(minutes=5 * i)
+                        falhou = medidor.falha and medidor.falha[0] <= inicio < medidor.falha[1]
+                        valores.append(0 if falhou else medidor.consumo(300) if dados[7] == 6 else 22000)
+                    resposta = dados[:5] + struct.pack("<H", quantidade) + dados[7:8] + struct.pack(f"<{quantidade}H", *valores)
+                else:
+                    return
+                self.request.sendall(struct.pack(">I", len(eco) + len(resposta)) + eco + resposta)
+        except OSError:
+            pass
+
+
 class Servidor(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -155,13 +206,25 @@ def main():
                    help="antigo: sem registradores de TC e TP; mudo-tc: não responde a eles")
     a.add_argument("--tc-invertido", action="store_true", help="potência negativa nas fases B e C")
     a.add_argument("--sem-programacao", action="store_true", help="TC e TP em 1/1, como de fábrica")
+    a.add_argument("--kwh", type=float, default=12345.678901, help="energia acumulada no início, no primário")
+    a.add_argument("--porta-memoria", type=int, help="porta da memória de massa; 0 = escolhe uma livre")
+    a.add_argument("--relogio", type=float, default=0, help="minutos que o relógio do medidor está adiantado")
+    a.add_argument("--falha", nargs=2, type=datetime.datetime.fromisoformat, metavar=("INICIO", "FIM"),
+                   help="trecho sem registro na memória de massa, como 2026-12-14T08:00")
+    a.add_argument("--quedas", type=int, default=0, help="quantas vezes a memória de massa derruba a conexão antes de responder")
     args = a.parse_args()
 
     with Servidor((args.host, args.porta), Conexao) as servidor:
         servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao,
-                                   args.tc_invertido)
+                                   args.tc_invertido, args.kwh, args.relogio, args.falha)
         servidor.modo = args.modo
-        print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", flush=True)
+        print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", end="", flush=True)
+        if args.porta_memoria is not None:
+            memoria = Servidor((args.host, args.porta_memoria), ConexaoMemoria)
+            memoria.medidor, memoria.quedas = servidor.medidor, args.quedas
+            threading.Thread(target=memoria.serve_forever, daemon=True).start()
+            print(f", memória de massa na porta {memoria.server_address[1]}", end="")
+        print(flush=True)
         try:
             servidor.serve_forever()
         except KeyboardInterrupt:

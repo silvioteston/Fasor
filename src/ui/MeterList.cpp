@@ -44,7 +44,7 @@ Month lastMonth() { return monthOf(localNow()).plus(-1); }
 void App::drawPending() {
     const auto month = lastMonth();
     std::vector<const Meter*> pending;
-    for (const auto& m : m_service->meters()) if (!m.log.find(month)) pending.push_back(&m);
+    for (const auto& m : m_service->meters()) if (m.log.pending(month)) pending.push_back(&m);
 
     if (pending.empty() || closingMonth(localNow()) != month) {
         m_batchUntil.reset();
@@ -148,7 +148,7 @@ void App::drawList() {
     for (size_t i = 0; i < meters.size(); ++i) {
         const auto& m = meters[i];
         const auto& s = snapshots[i];
-        const Closing* closing = m.log.find(month);
+        const bool pending = m.log.pending(month);
         if (!campus || *campus != m.config.campus) {
             campus = &m.config.campus;
             ImGui::TableNextRow();
@@ -162,7 +162,7 @@ void App::drawList() {
         ImGui::PushID(m.id);
         if (ImGui::Selectable("##abrir", false, ImGuiSelectableFlags_SpanAllColumns)) {
             m_selected = m.id;
-            m_showConsumption = !closing; // pendente: já vai para onde se registra
+            m_showConsumption = pending; // pendente: já vai para onde se registra
             m_batchMessage.clear();
         }
         ImGui::PopID();
@@ -198,13 +198,22 @@ void App::drawList() {
         if (stale) ImGui::PopStyleColor();
 
         ImGui::TableNextColumn();
-        const double consumption = closing ? closing->consumption[kActiveEnergy] : kNoValue;
-        const auto supplied = closing ? m.suppliedWarning(*closing) : std::string();
-        const bool attention = !closing || closing->minimum || closing->months > 1 || !supplied.empty();
+        const auto total = m.log.total(month);
+        const double consumption = total.consumption[kActiveEnergy];
+        std::string supplied, detail;
+        for (const auto* c : total.closings) {
+            if (supplied.empty()) supplied = m.suppliedWarning(*c);
+            detail += (detail.empty() ? "" : "\n") + formatDate(c->at) + ": " + c->status() + (c->edit ? ", editada" : "");
+        }
+        const bool attention = pending || total.unsure || !supplied.empty();
         ImGui::PushStyleColor(ImGuiCol_Text, attention ? color::warning : std::isnan(consumption) ? color::muted : color::text);
-        rightText(!closing ? "Falta registrar" : std::isnan(consumption) ? "1ª leitura" : (formatNumber(consumption, 2) + " kWh").c_str());
+        rightText(pending ? "Falta registrar" : !std::isnan(consumption) ? (formatNumber(consumption, 2) + " kWh").c_str() : m.log.paused() ? "Pausado" : "Abertura");
         ImGui::PopStyleColor();
-        if (closing && ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s", (supplied.empty() ? closing->status() : supplied).c_str(), closing->edit ? "\nLeitura editada" : "");
+        if (ImGui::IsItemHovered()) {
+            if (m.log.paused()) detail += (detail.empty() ? "" : "\n") + ("Pausado desde " + formatDate(m.log.closings().back().at));
+            if (!supplied.empty()) detail = supplied;
+            if (!detail.empty()) ImGui::SetTooltip("%s", detail.c_str());
+        }
     }
     ImGui::EndTable();
 }

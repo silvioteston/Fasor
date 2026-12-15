@@ -99,6 +99,7 @@ std::map<std::string, std::string> validate(const MeterConfig& m) {
     else if (host.find_first_of(" \t/:") != std::string::npos) errors["host"] = "Use só o IP ou nome, sem porta";
     if (m.map.empty() || m.model.empty()) errors["modelo"] = "Escolha o modelo";
     if (m.port < 1 || m.port > 65535) errors["porta"] = "Use um valor de 1 a 65535";
+    if (m.memoryPort < 1 || m.memoryPort > 65535) errors["porta_memoria"] = "Use um valor de 1 a 65535";
     if (m.unit < 0 || m.unit > 255) errors["unit"] = "Use um valor de 0 a 255";
     if (m.intervalS < 1 || m.intervalS > 3600) errors["intervalo_s"] = "Use de 1 a 3600 s (1 hora)";
     if (!parseRatio(m.rtc)) errors["rtc"] = "Use um número ou uma relação, como 200/5";

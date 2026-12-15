@@ -47,6 +47,7 @@ MeterConfig meter(const std::string& name) {
     m.voltageKind = VoltageKind::PhasePhase;
     m.generation = Generation::Solar;
     m.intervalS = 60;
+    m.memoryPort = 5013;
     return m;
 }
 
@@ -61,8 +62,73 @@ Closing reading(Month month, const std::string& at, double active) {
     return c;
 }
 
+Closing opening(Month month, const std::string& at, double active) {
+    auto c = reading(month, at, active);
+    c.kind = ReadingKind::Opening;
+    return c;
+}
+
 const std::string kYaml = "versao: 1\nmedidores: [ { nome: Bloco A/B, host: h, mapa: cck, modelo: X }, { nome: C, host: h, mapa: cck, modelo: X } ]";
 const std::string kCsv = "ano;mes;data_leitura;fator;ativa_leitura\n2025;10;31/10/2025;40;100\n2025;11;30/11/2025;40;150\n";
+
+// Tabelas como a versão 1 as criava
+const char* kVersion1 = R"(CREATE TABLE medidores (
+    id INTEGER PRIMARY KEY,
+    nome TEXT NOT NULL,
+    campus TEXT NOT NULL,
+    local TEXT NOT NULL,
+    mapa TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    host TEXT NOT NULL,
+    porta INTEGER NOT NULL,
+    unit INTEGER NOT NULL,
+    rtc TEXT NOT NULL,
+    rtp TEXT NOT NULL,
+    sistema TEXT NOT NULL,
+    tensao_referencia REAL NOT NULL,
+    tensao_lida TEXT NOT NULL,
+    intervalo_s INTEGER NOT NULL,
+    geracao TEXT NOT NULL,
+    excluido_em TEXT
+) STRICT;
+
+CREATE TABLE leituras (
+    medidor INTEGER NOT NULL REFERENCES medidores(id),
+    ano INTEGER NOT NULL,
+    mes INTEGER NOT NULL,
+    lida_em TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    fator REAL NOT NULL,
+    fator_origem TEXT NOT NULL,
+    reset INTEGER NOT NULL,
+    observacao TEXT NOT NULL,
+    ativa_leitura REAL, ativa_final_antes REAL, ativa_inicial_depois REAL,
+    fornecida_leitura REAL, fornecida_final_antes REAL, fornecida_inicial_depois REAL,
+    indutiva_leitura REAL, indutiva_final_antes REAL, indutiva_inicial_depois REAL,
+    capacitiva_leitura REAL, capacitiva_final_antes REAL, capacitiva_inicial_depois REAL,
+    PRIMARY KEY (medidor, ano, mes)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE leituras_anteriores (
+    id INTEGER PRIMARY KEY,
+    alterada_em TEXT NOT NULL,
+    acao TEXT NOT NULL,
+    medidor INTEGER NOT NULL REFERENCES medidores(id),
+    ano INTEGER NOT NULL,
+    mes INTEGER NOT NULL,
+    lida_em TEXT NOT NULL,
+    origem TEXT NOT NULL,
+    fator REAL NOT NULL,
+    fator_origem TEXT NOT NULL,
+    reset INTEGER NOT NULL,
+    observacao TEXT NOT NULL,
+    ativa_leitura REAL, ativa_final_antes REAL, ativa_inicial_depois REAL,
+    fornecida_leitura REAL, fornecida_final_antes REAL, fornecida_inicial_depois REAL,
+    indutiva_leitura REAL, indutiva_final_antes REAL, indutiva_inicial_depois REAL,
+    capacitiva_leitura REAL, capacitiva_final_antes REAL, capacitiva_inicial_depois REAL
+) STRICT;
+CREATE INDEX leituras_anteriores_mes ON leituras_anteriores (medidor, ano, mes);
+)";
 
 } // namespace
 
@@ -72,7 +138,7 @@ TEST_CASE("cadastro e leituras voltam iguais ao reabrir") {
     {
         Store store(dir.path);
         id = store.insertMeter(meter("Ática"));
-        store.putClosing(id, reading({2025, 10}, "31/10/2025 18:00:01", 7085.65791));
+        store.putClosing(id, opening({2025, 11}, "31/10/2025 18:00:01", 7085.65791));
         auto c = reading({2025, 11}, "30/11/2025", 20);
         c.restarted = true;
         c.lastOld[0] = 7090;
@@ -99,7 +165,7 @@ TEST_CASE("medidor excluído some da lista e volta com o histórico") {
     Folder dir;
     Store store(dir.path);
     const int id = store.insertMeter(meter("Água"));
-    store.putClosing(id, reading({2025, 10}, "31/10/2025", 1));
+    store.putClosing(id, opening({2025, 11}, "31/10/2025", 1));
     store.removeMeter(id);
     CHECK(store.meters().empty());
     CHECK(store.insertMeter(meter("Outro")) != id);
@@ -111,13 +177,14 @@ TEST_CASE("correções e exclusões guardam a leitura anterior") {
     Folder dir;
     Store store(dir.path);
     const int id = store.insertMeter(meter("A"));
-    const Month month{2025, 10};
-    store.putClosing(id, reading(month, "31/10/2025", 100));
-    store.putClosing(id, reading(month, "31/10/2025", 100)); // nada mudou
-    CHECK(store.closingChanges(id, month).empty());
-    store.putClosing(id, reading(month, "31/10/2025", 120));
-    store.eraseClosing(id, month);
-    const auto changes = store.closingChanges(id, month);
+    auto c = opening({2025, 11}, "31/10/2025", 100);
+    c.id = store.putClosing(id, c).closings()[0].id;
+    store.putClosing(id, c); // nada mudou
+    CHECK(store.closingChanges(c.id).empty());
+    c.raw[0] = 120;
+    store.putClosing(id, c);
+    store.eraseClosing(id, c.id);
+    const auto changes = store.closingChanges(c.id);
     REQUIRE(changes.size() == 2);
     CHECK(changes[0].erased);
     CHECK(changes[0].before.raw[0] == 120);
@@ -128,48 +195,139 @@ TEST_CASE("correções e exclusões guardam a leitura anterior") {
 
 TEST_CASE("marca de edição manual") {
     Folder dir;
-    const Month month{2025, 10};
     int id = 0;
-    const auto edit = [&](Store& store) { return store.log(id).find(month)->edit; };
+    const auto edit = [&](Store& store) { return store.log(id).closings()[0].edit; };
+    auto c = opening({2025, 11}, "31/10/2025", 100);
     {
         Store store(dir.path);
         id = store.insertMeter(meter("A"));
-        auto c = reading(month, "31/10/2025", 100);
-        CHECK(!store.putClosing(id, c).find(month)->edit);
+        auto log = store.putClosing(id, c);
+        CHECK(!log.closings()[0].edit);
+        c.id = log.closings()[0].id;
         c.note = "só a observação";
-        CHECK(!store.putClosing(id, c).find(month)->edit);
+        CHECK(!store.putClosing(id, c).closings()[0].edit);
         c.raw[0] = 120;
-        c.manual = true;
-        const auto log = store.putClosing(id, c);
-        REQUIRE(log.find(month)->edit);
-        CHECK(log.find(month)->edit->text() == "energia ativa consumida de 100,000 para 120,000");
+        c.origin = ReadingOrigin::Typed;
+        log = store.putClosing(id, c);
+        REQUIRE(log.closings()[0].edit);
+        CHECK(log.closings()[0].edit->text() == "energia ativa consumida de 100,000 para 120,000");
         c.raw[0] = 130; // compara com a do medidor, e não com a edição anterior
         c.factor = 80;
-        CHECK(store.putClosing(id, c).find(month)->edit->text() == "energia ativa consumida de 100,000 para 130,000; fator de 40 para 80");
-        CHECK(store.putClosing(id, reading({2025, 11}, "30/11/2025", 150)).find(month)->edit); // outro mês não apaga a marca
-        CHECK(!store.log(id).find({2025, 11})->edit);
-        CHECK(store.log(id).toCsv().find(": energia ativa consumida de 100,000 para 130,000; fator de 40 para 80\"") != std::string::npos);
+        CHECK(store.putClosing(id, c).closings()[0].edit->text() == "energia ativa consumida de 100,000 para 130,000; fator de 40 para 80");
+        log = store.putClosing(id, reading({2025, 11}, "30/11/2025", 150)); // outra leitura não apaga a marca
+        CHECK(log.closings()[0].edit);
+        CHECK(!log.closings()[1].edit);
+        CHECK(log.toCsv().find(": energia ativa consumida de 100,000 para 130,000; fator de 40 para 80\"") != std::string::npos);
+        store.eraseClosing(id, log.closings()[1].id);
     }
     Store store(dir.path);
     CHECK(edit(store));
 
-    auto back = reading(month, "31/10/2025", 100);
-    back.manual = true;
-    store.putClosing(id, back);
+    c.raw[0] = 100;
+    c.factor = 40;
+    store.putClosing(id, c);
     CHECK(!edit(store)); // voltou ao que o medidor informou
-    store.eraseClosing(id, month); // excluir e digitar outra não escapa da marca
-    back.raw[0] = 90;
-    store.putClosing(id, back);
+    store.eraseClosing(id, c.id); // excluir e digitar outra não escapa da marca
+    c.id = 0;
+    c.raw[0] = 90;
+    store.putClosing(id, c);
     CHECK(edit(store));
-    store.putClosing(id, reading(month, "01/11/2025 08:00:00", 101));
+    auto again = opening({2025, 11}, "01/11/2025 08:00:00", 101);
+    again.id = store.log(id).closings()[0].id;
+    store.putClosing(id, again);
     CHECK(!edit(store)); // lida de novo do medidor
+}
+
+TEST_CASE("pausa e dois ciclos no mês ficam gravados") {
+    Folder dir;
+    int id = 0;
+    {
+        Store store(dir.path);
+        id = store.insertMeter(meter("A"));
+        store.putClosing(store.insertMeter(meter("B")), opening({2025, 10}, "30/09/2025", 5)); // os ids não se misturam
+        store.putClosing(id, opening({2025, 10}, "30/09/2025", 100));
+        auto c = reading({2025, 10}, "10/10/2025", 110);
+        c.kind = ReadingKind::Pause;
+        store.putClosing(id, c);
+        store.putClosing(id, opening({2025, 10}, "20/10/2025", 115));
+        store.putClosing(id, reading({2025, 10}, "31/10/2025", 125));
+    }
+    Store store(dir.path);
+    const auto log = store.log(id);
+    REQUIRE(log.closings().size() == 4);
+    CHECK(log.closings()[1].kind == ReadingKind::Pause);
+    CHECK(log.closings()[2].unbilled[0] == 200);
+    CHECK(log.total({2025, 10}).consumption[0] == 800);
+    CHECK(store.meters()[1].log.closings().size() == 1);
+}
+
+TEST_CASE("banco da versão 1 é convertido, com uma cópia antes") {
+    Folder dir;
+    {
+        Database db(dir.path / "fasor.db");
+        db.run(kVersion1);
+        db.run("INSERT INTO medidores VALUES (3, 'A', '', '', 'cck', 'X', 'h', 502, 1, '1', '1', '380/220', 13800, 'fase-neutro', 10, 'nao', NULL)");
+        const auto insert = [&](const std::string& table, const std::string& values, int month, const std::string& day, int active) {
+            db.run("INSERT INTO " + table + " (" + (values.empty() ? "" : "alterada_em, acao, ") +
+                   "medidor, ano, mes, lida_em, origem, fator, fator_origem, reset, observacao, ativa_leitura) VALUES (" + values + "3, 2025, " +
+                   std::to_string(month) + ", '" + day + " 18:00:00', 'modbus', 2, 'medidor', 0, 'obs', " + std::to_string(active) + ")");
+        };
+        insert("leituras", "", 12, "2025-12-31", 130);
+        insert("leituras", "", 11, "2025-11-30", 110);
+        insert("leituras", "", 10, "2025-10-31", 100);
+        insert("leituras_anteriores", "'2025-12-01 08:00:00', 'corrigida', ", 11, "2025-11-30", 105);
+        insert("leituras_anteriores", "'2025-12-01 08:00:00', 'excluida', ", 9, "2025-09-30", 90);
+        db.run("PRAGMA user_version = 1");
+    }
+    Store store(dir.path);
+    const auto log = store.log(3);
+    REQUIRE(log.closings().size() == 3);
+    CHECK(log.closings()[0].kind == ReadingKind::Opening);
+    CHECK(log.closings()[0].month == Month{2025, 11});
+    CHECK(log.closings()[1].consumption[0] == 20);
+    CHECK(log.closings()[1].months == 1);
+    CHECK(log.closings()[1].edit->text() == "energia ativa consumida de 105,000 para 110,000");
+    CHECK(!log.closings()[0].edit);
+    CHECK(log.closings()[2].consumption[0] == 40);
+    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-2.db"));
+    CHECK(store.notices().empty());
+    CHECK(store.meters()[0].config.memoryPort == 5003);
+    CHECK(Store(dir.path).log(3).closings().size() == 3); // só converte uma vez
+}
+
+TEST_CASE("memória de massa: origem da leitura e intervalos guardados") {
+    Folder dir;
+    Store store(dir.path);
+    const int id = store.insertMeter(meter("A"));
+    store.putClosing(id, opening({2025, 11}, "31/10/2025", 100));
+    auto c = reading({2025, 11}, "01/12/2025", 150);
+    c.origin = ReadingOrigin::Memory;
+    c.raw = {150, 0, kNoValue, kNoValue}; // a memória não tem as reativas
+    auto log = store.putClosing(id, c);
+    CHECK(log.closings()[1].origin == ReadingOrigin::Memory);
+    CHECK(log.closings()[1].consumption[0] == 2000);
+    CHECK(std::isnan(log.closings()[1].consumption[2]));
+    c = log.closings()[1]; // corrigir à mão marca a leitura como editada
+    c.origin = ReadingOrigin::Typed;
+    c.raw[0] = 160;
+    CHECK(store.putClosing(id, c).closings()[1].edit->text() == "energia ativa consumida de 150,000 para 160,000");
+
+    const auto start = parseDateTime("01/12/2025").value();
+    store.putMemory(id, {{start, 10, 220}, {start + MassMemory::kStep, 12.5, 220}});
+    store.putMemory(id, {{start + MassMemory::kStep, 13, 221}}); // baixado de novo: substitui
+    Database db(dir.path / "fasor.db");
+    Statement s(db, "SELECT count(*), sum(energia_wh), max(inicio) FROM memoria_massa");
+    REQUIRE(s.step());
+    CHECK(s.integer() == 2);
+    CHECK(s.number() == 23);
+    CHECK(s.text() == "2025-12-01 00:05:00");
 }
 
 TEST_CASE("alteração recusada não muda o banco") {
     Folder dir;
     Store store(dir.path);
     const int id = store.insertMeter(meter("A"));
-    store.putClosing(id, reading({2025, 10}, "31/10/2025", 100));
+    store.putClosing(id, opening({2025, 11}, "31/10/2025", 100));
     CHECK_THROWS_AS(store.putClosing(id, reading({2025, 11}, "30/11/2025", 50)), std::runtime_error);
     CHECK(store.log(id).closings().size() == 1);
     store.putClosing(id, reading({2025, 11}, "30/11/2025", 150)); // a transação anterior foi desfeita

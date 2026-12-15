@@ -14,6 +14,13 @@
 
 namespace fasor {
 
+namespace {
+
+// Entre o tempo real e o acumulador passa pouco: o consumo desse tempo não é descontado.
+constexpr std::chrono::seconds kMemoryWait{20};
+
+} // namespace
+
 MeterSnapshot Meter::snapshot() const {
     if (worker) return worker->snapshot();
     MeterSnapshot s;
@@ -26,15 +33,13 @@ void Meter::keepFresh() const {
     if (worker) worker->keepFresh(kFreshAge);
 }
 
-std::optional<Closing> Meter::liveClosing(const Month& month) const {
+std::optional<Closing> Meter::liveClosing() const {
     const auto s = snapshot();
     // O dobro do que as telas mantêm com keepFresh: dá tempo de a leitura adiantada chegar.
     if (s.state != MeterState::Online || !s.last || std::chrono::steady_clock::now() - s.lastAt > 2 * kFreshAge) return std::nullopt;
     if (map->indexOf(kEnergies[kActiveEnergy].id) < 0) return std::nullopt;
 
-    Closing c;
-    c.month = month;
-    c.at = toLocal(s.last->time);
+    auto c = log.draft(toLocal(s.last->time));
     c.factor = energyFactor(s.last->rtc.value, s.last->rtp.value);
     c.factorSource = factorSource(*s.last);
     for (size_t k = 0; k < kEnergies.size(); ++k)
@@ -62,11 +67,12 @@ std::string Meter::polarityWarning(const MeterSnapshot& s) const {
 
 std::string Meter::suppliedWarning(const Closing& c) const {
     if (config.generation != Generation::None) return {};
-    // Na primeira leitura ainda não há consumo: valem os acumulados.
-    const auto& energy = c.months ? c.consumption : c.raw;
+    // Na abertura ainda não há consumo: valem os acumulados, ou o que passou durante a pausa.
+    const bool totals = c.kind == ReadingKind::Opening && std::isnan(c.unbilled[kSuppliedEnergy]);
+    const auto& energy = c.kind != ReadingKind::Opening ? c.consumption : totals ? c.raw : c.unbilled;
     const double in = std::isnan(energy[kActiveEnergy]) ? 0 : energy[kActiveEnergy], out = energy[kSuppliedEnergy];
     if (!(out > 0.01 * (in + out))) return {};
-    return "O medidor contou " + formatNumber(c.months ? out : out * c.factor, 2) + " kWh como energia fornecida, e o cadastro diz que não há "
+    return "O medidor contou " + formatNumber(totals ? out * c.factor : out, 2) + " kWh como energia fornecida, e o cadastro diz que não há "
            "geração. Com TC invertido, o consumo fica menor que o real";
 }
 
@@ -86,6 +92,7 @@ MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)), m
 MeterService::~MeterService() {
     // Pede a parada de todos antes de esperar por cada um.
     for (auto& m : m_meters) if (m.worker) m.worker->stop();
+    stopMemory();
 }
 
 void MeterService::loadMaps() {
@@ -117,6 +124,92 @@ void MeterService::start(Meter& meter) {
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
     meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation);
+}
+
+std::string MeterService::startMemory(int id, LocalTime from) {
+    stopMemory();
+    const Meter* meter = find(id);
+    if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    m_memory.meterId = id;
+    m_memory.download = std::make_unique<MemoryDownload>(meter->config.host, static_cast<uint16_t>(meter->config.memoryPort),
+                                                         static_cast<uint8_t>(meter->config.unit), from);
+    return {};
+}
+
+void MeterService::stopMemory() {
+    std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
+    if (m_memory.download) {
+        m_memory.download->stop();
+        m_stoppedDownloads.push_back(std::move(m_memory.download));
+    }
+    m_memory = {};
+}
+
+MemoryReading MeterService::memoryReading(LocalTime at) {
+    MemoryReading out;
+    auto& s = m_memory;
+    const Meter* meter = find(s.meterId);
+    if (!s.download || !meter) return out;
+    const auto status = s.download->status();
+    out.started = true;
+    out.running = status.running;
+    out.message = status.message;
+    if (status.total) out.progress = static_cast<float>(status.done) / static_cast<float>(status.total);
+
+    // O acumulador vem por Modbus, logo depois do tempo real: é dele que se desconta o consumo guardado.
+    if (status.readAt && !s.counter && s.error.empty()) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto snapshot = meter->snapshot();
+        if (snapshot.state == MeterState::Online && snapshot.lastAt >= *status.readAt && snapshot.lastAt - *status.readAt < kMemoryWait) s.counter = meter->liveClosing();
+        else if (now - *status.readAt > kMemoryWait) s.error = "O medidor não respondeu por Modbus a tempo. Tente de novo";
+        else if (meter->worker) meter->worker->keepFresh(std::chrono::duration_cast<std::chrono::milliseconds>(now - *status.readAt));
+    }
+    if (status.running) return out;
+    if (!status.result) return out; // message traz o motivo
+    if (!s.stored) {
+        s.stored = true;
+        try {
+            m_store.putMemory(s.meterId, status.result->intervals);
+        } catch (const std::exception& e) {
+            s.storeError = std::string("A memória de massa foi lida, mas não ficou guardada: ") + e.what();
+        }
+    }
+    out.message = s.error;
+    if (!s.error.empty()) return out;
+    if (!s.counter) {
+        out.running = true;
+        out.message = "Lendo o acumulador por Modbus";
+        return out;
+    }
+
+    const auto& memory = *status.result;
+    out.from = memory.from();
+    out.until = memory.until;
+    if (!memory.covers(at)) return out;
+    auto c = *s.counter;
+    c.at = at;
+    c.origin = ReadingOrigin::Memory;
+    const double energy = memory.energySince(at);
+    for (size_t k = 0; k < kEnergies.size(); ++k) // das outras energias, só se sabe que o que hoje é zero sempre foi
+        if (k != kActiveEnergy && c.raw[k] != 0) c.raw[k] = kNoValue;
+    c.raw[kActiveEnergy] = std::round((c.raw[kActiveEnergy] - energy) * 1e6) / 1e6;
+    if (c.raw[kActiveEnergy] < 0) {
+        out.message = "O medidor acumula menos do que consumiu desde essa data: ele foi zerado ou trocado no período, e o valor não pode ser calculado";
+        return out;
+    }
+    out.closing = c;
+
+    if (!s.storeError.empty()) out.warnings.push_back(s.storeError);
+    if (const auto error = memory.clockError(); std::chrono::abs(error) >= std::chrono::minutes(2))
+        out.warnings.push_back("O relógio do medidor está " + std::to_string(std::lround(std::chrono::abs(error).count() / 60.0)) + " minutos " +
+                               (error.count() > 0 ? "adiantado" : "atrasado") + ", e é por ele que vale a data escolhida");
+    if (const int missing = memory.missingSince(at)) {
+        out.gaps = std::to_string(missing * MassMemory::kStep.count()) + " minutos sem registro na memória do medidor: " + memory.missingText(at);
+        out.warnings.push_back(out.gaps + ". Se houve consumo nesse tempo, a leitura calculada fica maior que a real");
+    }
+    if (meter->config.generation != Generation::None)
+        out.warnings.push_back("A memória do medidor não guarda a energia fornecida, que fica sem valor nesta leitura");
+    return out;
 }
 
 void MeterService::retire(Meter& meter) {
@@ -195,23 +288,23 @@ std::string MeterService::putClosing(int id, const Closing& closing) {
     }
 }
 
-std::string MeterService::eraseClosing(int id, const Month& month) {
+std::string MeterService::eraseClosing(int id, int readingId) {
     Meter* meter = mutableFind(id);
     if (!meter) return "Medidor não encontrado";
     try {
-        meter->log = m_store.eraseClosing(id, month);
+        meter->log = m_store.eraseClosing(id, readingId);
         return {};
     } catch (const std::exception& e) {
         return e.what();
     }
 }
 
-std::vector<ClosingChange> MeterService::closingChanges(int id, const Month& month) { return m_store.closingChanges(id, month); }
+std::vector<ClosingChange> MeterService::closingChanges(int readingId) { return m_store.closingChanges(readingId); }
 
 ClosingCheck MeterService::check(const Meter& meter, const Closing& closing) const {
     auto result = meter.log.check(closing);
     if (auto warning = meter.suppliedWarning(result.computed); !warning.empty()) result.warnings.push_back(std::move(warning));
-    if (!closing.manual)
+    if (!closing.typed())
         if (auto warning = meter.polarityWarning(meter.snapshot()); !warning.empty()) result.warnings.push_back(std::move(warning));
     return result;
 }
@@ -219,12 +312,13 @@ ClosingCheck MeterService::check(const Meter& meter, const Closing& closing) con
 BatchResult MeterService::registerAll(const Month& month) {
     BatchResult result;
     for (auto& m : m_meters) {
-        if (m.log.find(month)) continue;
-        const auto closing = m.liveClosing(month);
+        if (!m.log.pending(month)) continue;
+        auto closing = m.liveClosing();
         if (!closing) {
             result.offline.push_back(m.config.name);
             continue;
         }
+        if (closing->kind != ReadingKind::Opening) closing->month = month;
         const auto check = this->check(m, *closing);
         std::string problem = !check.errors.empty() ? check.errors.front() : !check.warnings.empty() ? check.warnings.front() : "";
         if (problem.empty()) problem = putClosing(m.id, *closing);
@@ -251,13 +345,16 @@ std::string MeterService::exportLog(int id, std::filesystem::path& file) const {
     return meter ? write(m_dir / "exportados", fileNameFor(meter->config.name) + ".csv", meter->log.toCsv(), file) : "Medidor não encontrado";
 }
 
-std::string MeterService::writeReport(int id, const Month& month, std::filesystem::path& file) const {
+std::string MeterService::writeReport(int id, int readingId, std::filesystem::path& file) const {
     const Meter* meter = find(id);
-    if (!meter) return "Medidor não encontrado";
+    const Closing* closing = meter ? meter->log.find(readingId) : nullptr;
+    if (!closing) return "Leitura não encontrada";
     char name[32];
-    std::snprintf(name, sizeof(name), "%04d-%02d ", month.year, month.month);
-    return write(m_dir / "relatorios", name + fileNameFor(meter->config.name) + ".html",
-                 monthlyReport(*meter, month, toLocal(std::chrono::system_clock::now())), file);
+    std::snprintf(name, sizeof(name), "%04d-%02d ", closing->month.year, closing->month.month);
+    const auto cycles = meter->log.total(closing->month).closings;
+    const auto at = std::find(cycles.begin(), cycles.end(), closing) - cycles.begin() + 1;
+    return write(m_dir / "relatorios", name + fileNameFor(meter->config.name) + (cycles.size() > 1 ? " ciclo " + std::to_string(at) : "") + ".html",
+                 monthlyReport(*meter, *closing, toLocal(std::chrono::system_clock::now())), file);
 }
 
 } // namespace fasor

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/Config.h"
+#include "cck/MemoryDownload.h"
 #include "dados/Store.h"
 #include "medidor/MeterWorker.h"
 
@@ -28,8 +29,8 @@ struct Meter {
     MeterSnapshot snapshot() const;
     // Chamar a cada quadro nas telas que mostram ou registram a leitura atual.
     void keepFresh() const;
-    // Leitura atual dos acumuladores, pronta para fechar o mês. Vazio se o medidor não está online.
-    std::optional<Closing> liveClosing(const Month& month) const;
+    // Leitura atual dos acumuladores, com o tipo e o mês sugeridos. Vazio se o medidor não está online.
+    std::optional<Closing> liveClosing() const;
     // Parte da RTC e da RTP que ainda falta aplicar à energia do medidor: 1 se ela já vem no primário.
     double energyFactor(double rtc, double rtp) const;
     FactorSource factorSource(const Reading& reading) const;
@@ -43,6 +44,17 @@ struct BatchResult {
     std::vector<std::string> review;  // "nome: motivo", para registrar um a um
     std::vector<std::string> offline; // nomes
     std::vector<std::string> fallback; // registrados com a RTC ou RTP do cadastro
+};
+
+// Andamento e resultado da busca na memória de massa
+struct MemoryReading {
+    bool started = false, running = false;
+    float progress = 0;
+    std::string message;             // andamento, ou o motivo de não haver valor
+    LocalTime from{}, until{};       // instantes disponíveis, no relógio do medidor; from = until = {} se não há
+    std::optional<Closing> closing;  // o instante pedido, se disponível
+    std::vector<std::string> warnings;
+    std::string gaps;                // falhas no período, para constar na observação
 };
 
 // Medidores cadastrados, seus leitores e o histórico deles. Usar só na thread da interface.
@@ -66,19 +78,32 @@ public:
 
     // Consumo mensal. As que retornam texto devolvem a mensagem de erro, ou vazio.
     std::string putClosing(int id, const Closing& closing);
-    std::string eraseClosing(int id, const Month& month);
-    std::vector<ClosingChange> closingChanges(int id, const Month& month);
+    std::string eraseClosing(int id, int readingId);
+    std::vector<ClosingChange> closingChanges(int readingId);
     // Erros e avisos de uma leitura antes de registrar, inclusive a suspeita de TC invertido.
     ClosingCheck check(const Meter& meter, const Closing& closing) const;
-    // Registra os medidores online que ainda não têm leitura no mês. O que gera qualquer
+    // Memória de massa, um medidor por vez. startMemory baixa do dia de from até agora; depois, memoryReading
+    // dá a leitura em qualquer instante desse período, a cada 5 minutos. Chamar a cada quadro.
+    std::string startMemory(int id, LocalTime from);
+    void stopMemory();
+    MemoryReading memoryReading(LocalTime at);
+    // Registra os medidores online com o mês pendente. O que gera qualquer
     // aviso ou erro fica de fora, para ser conferido individualmente.
     BatchResult registerAll(const Month& month);
     // Grava todos os meses do medidor na pasta exportados.
     std::string exportLog(int id, std::filesystem::path& file) const;
     // Grava o relatório para impressão na pasta relatorios.
-    std::string writeReport(int id, const Month& month, std::filesystem::path& file) const;
+    std::string writeReport(int id, int readingId, std::filesystem::path& file) const;
 
 private:
+    struct MemorySession {
+        int meterId = 0;
+        std::unique_ptr<MemoryDownload> download;
+        std::optional<Closing> counter; // acumulador lido junto com o relógio do medidor
+        bool stored = false;
+        std::string error, storeError;
+    };
+
     std::string write(const std::filesystem::path& folder, const std::string& name, const std::string& text, std::filesystem::path& file) const;
     void loadMaps();
     void start(Meter& meter);
@@ -92,6 +117,8 @@ private:
     std::vector<std::string> m_mapErrors;
     std::vector<Meter> m_meters;
     std::vector<std::unique_ptr<MeterWorker>> m_retired;
+    MemorySession m_memory;
+    std::vector<std::unique_ptr<MemoryDownload>> m_stoppedDownloads;
 };
 
 } // namespace fasor

@@ -44,8 +44,8 @@ Antes de usar o consumo de um modelo não testado, compare as tensões, as corre
 ### Consumo mensal
 
 1. Nos primeiros dias do mês, clique em **Registrar pendentes**, na tela principal. O botão aparece até o dia 15, enquanto
-   faltar alguma leitura do mês anterior. A primeira leitura de cada medidor é o ponto de partida; o consumo aparece a
-   partir da segunda.
+   faltar alguma leitura do mês anterior. A primeira leitura de cada medidor é a **abertura**, o ponto de partida; o consumo
+   aparece a partir da segunda.
 2. Quem não respondeu, ou teve algo fora do normal, continua como **Falta registrar** na última coluna da lista. Clique
    no medidor para conferir ou digitar a leitura, na aba **Consumo**.
 3. Na mesma aba, o **Relatório** de cada mês abre no navegador uma folha A4 com as leituras, o consumo, o gráfico dos
@@ -53,10 +53,30 @@ Antes de usar o consumo de um modelo não testado, compare as tensões, as corre
    cadastro informar geração própria. Dali dá para imprimir ou salvar em PDF. Os arquivos ficam na pasta `relatorios`.
 4. **Exportar CSV** grava todos os meses do medidor na pasta `exportados`. O arquivo abre no Excel.
 
-Ao corrigir ou excluir uma leitura, a anterior fica guardada e aparece quando você abre a leitura daquele mês.
+A leitura pode vir de três lugares, e o relatório informa qual:
+
+- **Ler agora:** o acumulador do medidor neste momento.
+- **Memória de massa** (só CCK): o acumulador em uma data passada, até 35 dias, de 5 em 5 minutos. Serve para fechar ou abrir o
+  ciclo exatamente na virada do mês, mesmo dias depois. Escolha a data, clique em **Buscar** e confira os avisos antes de
+  registrar: o Fasor informa se o relógio do medidor está errado e se há períodos sem registro.
+- **Digitar:** o valor anotado do visor.
+
+A memória de massa usa a porta 5003 do medidor. Se o acesso passa por um redirecionamento, informe a porta no cadastro.
+
+#### Pausar a cobrança
+
+Cada leitura fecha um ciclo e abre o seguinte. Para parar, por exemplo porque a sala ficou vaga, marque **Pausar depois desta
+leitura** ao registrar o fechamento. O medidor continua sendo lido, mas não fica pendente. Para voltar a faturar,
+clique em **Registrar abertura**. O que foi consumido durante a pausa aparece no app como não faturado e fica fora do relatório.
+
+Um mês pode ter mais de um ciclo, como na troca de inquilino: cada um tem o seu relatório, e o gráfico soma todos.
+
+#### Correções
+
+Ao corrigir ou excluir uma leitura, a anterior fica guardada e aparece quando você abre essa leitura.
 
 Uma leitura alterada depois do registro fica marcada como **editada**. No relatório, os valores que dependem dela levam um
-asterisco, e o rodapé informa a data da edição e o que mudou. Mudar só a observação não conta como edição.
+asterisco, e o rodapé informa a data da edição, o que mudou e a observação. Mudar só a observação não conta como edição.
 
 Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
 fica exato; sem ela, é o mínimo.
@@ -107,6 +127,9 @@ Sem equipamento, use o simulador em outro terminal:
 python tools/simulador_cck.py --porta 5020
 build-win\Release\fasor-cli.exe --mapa mapas\cck.yaml --host 127.0.0.1 --porta 5020
 ```
+
+Para calcular a leitura em uma data passada, pela memória de massa de um CCK, acrescente `--memoria "01/12/2026 00:00"`. No
+simulador, ela é ligada com `--porta-memoria 5003 --rtc 40`.
 
 ## Outros medidores
 

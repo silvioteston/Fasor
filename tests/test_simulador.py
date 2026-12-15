@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Testa o fasor-cli contra o simulador: python tests/test_simulador.py FASOR_CLI FASOR_MONITOR"""
+import datetime
 import math
 import re
 import socket
@@ -20,7 +21,10 @@ class Simulador:
         self.proc = subprocess.Popen(
             [sys.executable, str(RAIZ / "tools" / programa), "--porta", str(porta), *fixo, *args],
             stdout=subprocess.PIPE, text=True)
-        self.porta = re.search(r":(\d+) ", self.proc.stdout.readline()).group(1)
+        linha = self.proc.stdout.readline()
+        self.porta = re.search(r":(\d+) ", linha).group(1)
+        memoria = re.search(r"massa na porta (\d+)", linha)
+        self.memoria = memoria and memoria.group(1)
 
     def __enter__(self):
         return self
@@ -168,6 +172,56 @@ class TesteSimulador(unittest.TestCase):
         with Simulador("--modo", "excecao") as sim:
             saida = self.monitorar(sim.porta, 100, 1).communicate(timeout=20)[0].split("\n")
         self.assertEqual(saida[:2], ["conectando", "erro"])
+
+
+class TesteMemoriaDeMassa(unittest.TestCase):
+    """O acumulador em um instante passado: o de agora, por Modbus, menos o consumo guardado desde então."""
+    W = 22000 * 0.92 + 217.8 * 90 * 0.95 + 222.2 * 110 * 0.90
+
+    def consultar(self, instante, *args):
+        with Simulador("--rtc", "40", "--porta-memoria", "0", *args) as sim:
+            r = subprocess.run(
+                [CLI, "--mapa", str(MAPA), "--host", "127.0.0.1", "--porta", sim.porta, "--porta-memoria", sim.memoria,
+                 "--memoria", instante.strftime("%d/%m/%Y %H:%M")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        achado = re.search(r"consumida em .*: (-?[\d.]+) kWh", r.stdout)
+        return r, achado and float(achado.group(1))
+
+    def conferir(self, instante, *args, relogio=0, descontar_h=0):
+        r, valor = self.consultar(instante, *args)
+        agora = datetime.datetime.now() + datetime.timedelta(minutes=relogio)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        horas = (agora - instante).total_seconds() / 3600 - descontar_h
+        self.assertAlmostEqual(valor, 12345.6789 - self.W * horas / 1000, delta=0.3)  # poucos segundos de carga
+        return r
+
+    @staticmethod
+    def atras(**tempo):
+        t = datetime.datetime.now() - datetime.timedelta(**tempo)
+        return t.replace(minute=t.minute // 5 * 5, second=0, microsecond=0)
+
+    def test_hoje_e_dias_atras(self):
+        self.conferir(self.atras(minutes=20))
+        self.conferir(self.atras(days=2, hours=3))
+
+    def test_vale_o_relogio_do_medidor(self):
+        r = self.conferir(self.atras(hours=5), "--relogio", "7", relogio=7)
+        self.assertRegex(r.stdout, r"\+4[12]\d s em rela")
+
+    def test_avisa_dos_intervalos_sem_registro(self):
+        falha = self.atras(days=1).replace(hour=0, minute=40)
+        fim = falha + datetime.timedelta(minutes=45)
+        r = self.conferir(self.atras(days=3), "--falha", falha.isoformat(), fim.isoformat(), descontar_h=0.75)
+        self.assertIn(f"Intervalos sem registro: 9, em {falha:%d/%m/%Y} das 00:40 às 01:25", r.stdout)
+
+    def test_insiste_quando_o_medidor_derruba_a_conexao(self):
+        self.conferir(self.atras(hours=1), "--quedas", "1")
+
+    def test_recusa_o_que_o_medidor_nao_tem(self):
+        r, _ = self.consultar(self.atras(days=40))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("A memória do medidor começa em", r.stderr)
+        r, _ = self.consultar(self.atras(minutes=0))
+        self.assertEqual(r.returncode, 0 if datetime.datetime.now().minute % 15 < 5 else 2)
 
 
 class TesteOutrosMedidores(unittest.TestCase):

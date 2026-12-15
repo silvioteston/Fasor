@@ -32,12 +32,12 @@ class MeterReader {
 public:
     MeterReader(std::shared_ptr<const RegisterMap> map, MeterConnection connection);
 
-    ModbusStatus read(Reading& reading);
+    NetStatus read(Reading& reading);
     const std::string& lastError() const { return m_client.lastError(); }
     const RegisterMap& map() const { return *m_map; }
 
 private:
-    ModbusStatus ensureConnected();
+    NetStatus ensureConnected();
     void refreshRatios();
 
     std::shared_ptr<const RegisterMap> m_map;

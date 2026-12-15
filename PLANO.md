@@ -43,14 +43,17 @@ fasor/
 - **Gráficos:** independentes por medidor, ao vivo ou a partir do datalog, com as faixas do PRODIST ao fundo.
 
 ### Consumo mensal
-- Uma leitura por medidor e mês: leitura do medidor, consumo calculado, dias, fator e situação, para
-  energia ativa consumida e fornecida e reativa indutiva e capacitiva.
+- Cada leitura guarda o valor do medidor, o fator e o mês em que é faturada, para energia ativa consumida e fornecida e
+  reativa indutiva e capacitiva. Consumo, dias e situação são calculados.
+- **Ciclos:** a leitura normal fecha um ciclo e abre o seguinte. A pausa só fecha; a abertura só abre, e é sempre a primeira
+  leitura e a que vem depois de uma pausa. Medidor pausado não fica pendente, e o consumo da pausa aparece como não faturado,
+  fora do relatório. Um mês pode ter vários ciclos, cada um com o seu relatório; o gráfico soma todos.
 - Consumo = (leitura atual - anterior) x RTC x RTP. A leitura é guardada como está no medidor, sem o fator, e é dela
   que tudo é recalculado: corrigir um mês acerta o seguinte.
 - Leitura menor que a anterior não é aceita sem informar reset ou troca. Nesse caso:
   consumo = (final antes - anterior) + (atual - inicial depois). Sem a final, o consumo é marcado como mínimo.
 - Avisos: meses acumulados, fator alterado, consumo zero ou muito fora da média diária dos meses anteriores.
-- A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída. A versão anterior fica guardada.
+- A leitura pode ser do momento, da memória de massa ou digitada, e pode ser corrigida ou excluída. A versão anterior fica guardada.
 - Leitura alterada depois do registro é marcada como editada, com asterisco e nota de rodapé no relatório. A comparação é
   com o que o medidor informou; ler de novo do medidor, ou voltar ao valor dele, tira a marca.
 - Suspeita de TC invertido: fase com potência negativa persistente, ou energia fornecida sem geração no cadastro.
@@ -77,7 +80,14 @@ O uso é analisar uma instalação por algum tempo, e não monitorar tudo o temp
 
 ### Memória de massa (CCK)
 - Pelo protocolo próprio, porta 5003, só leitura: 35 dias, de 5 em 5 minutos (`tools/cck_protocolo.py`).
-- Calcula a leitura da virada do mês, com aviso se houver intervalos zerados, e alimenta os gráficos.
+- É uma fonte de leituras, e nunca muda uma leitura registrada: o usuário escolhe o instante e usa o valor para fechar ou abrir
+  um ciclo.
+- O medidor guarda o consumo de cada intervalo, e não o acumulador. Valor no instante = acumulador de agora, por Modbus, menos o
+  consumo desde então.
+- Só a energia ativa consumida pode ser calculada. As outras ficam sem valor, a não ser que o acumulador seja zero.
+- A data vale pelo relógio do medidor. Avisa se ele estiver errado em 2 minutos ou mais e se houver intervalos sem registro, que
+  vão para a observação da leitura. O usuário decide.
+- Os intervalos baixados ficam no banco (energia e tensão A), para os gráficos.
 
 ### Alertas de tensão (PRODIST Módulo 8, Anexo 8.A)
 - Cada fase é classificada como adequada, precária ou crítica, com aviso visual, som opcional e histórico em arquivo.
@@ -105,7 +115,7 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 2. Cadastro, lista e detalhe
 3. Consumo mensal
 4. Banco de dados e aviso de TC invertido
-5. Memória de massa dos CCK
+5. Ciclos com pausa e memória de massa dos CCK
 6. Datalog
 7. Gráficos do datalog, da memória de massa e ao vivo
 8. Alertas PRODIST

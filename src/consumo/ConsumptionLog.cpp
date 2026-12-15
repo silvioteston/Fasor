@@ -20,17 +20,20 @@ namespace {
 constexpr double kTolerance = 1e-4; // arredondamento do registrador, em kWh
 constexpr const char* kBom = "\xEF\xBB\xBF";
 
-std::string describe(const Month& m) { return formatMonth(m); }
-
 // Preenche os campos calculados de c em relação a previous.
 void compute(Closing& c, const Closing* previous) {
-    c.consumption = kNoValues;
+    c.consumption = c.unbilled = kNoValues;
     c.days = 0;
     c.months = 0;
     c.minimum = c.factorChanged = false;
     if (!previous) return;
+    if (c.kind == ReadingKind::Opening) {
+        for (size_t k = 0; k < kEnergies.size(); ++k) // se diminuiu, foi zerado ou trocado na pausa: não há como saber
+            if (const double difference = c.raw[k] - previous->raw[k]; difference >= 0) c.unbilled[k] = difference * c.factor;
+        return;
+    }
     c.days = std::chrono::duration<double, std::ratio<86400>>(c.at - previous->at).count();
-    c.months = c.month.since(previous->month);
+    c.months = std::max(1, c.month.since(previous->month) + (previous->kind == ReadingKind::Opening ? 1 : 0));
     c.factorChanged = std::fabs(c.factor - previous->factor) > 1e-9 * previous->factor;
     for (size_t k = 0; k < kEnergies.size(); ++k) {
         double difference = c.raw[k] - previous->raw[k];
@@ -54,8 +57,7 @@ void computeAll(std::vector<Closing>& closings) {
 std::vector<std::string> conflicts(const Closing& c, const Closing& previous) {
     std::vector<std::string> errors;
     if (c.at <= previous.at)
-        errors.push_back("A data deve ser posterior à da leitura de " + describe(previous.month) + " (" +
-                         formatDateTime(previous.at) + ")");
+        errors.push_back("A data deve ser posterior à da leitura anterior, " + formatDateTime(previous.at));
     std::string lower;
     for (size_t k = 0; k < kEnergies.size(); ++k) {
         const std::string name = kEnergies[k].name;
@@ -66,13 +68,13 @@ std::vector<std::string> conflicts(const Closing& c, const Closing& previous) {
             if (std::isnan(c.firstNew[k]) && previous.raw[k] > kTolerance && c.raw[k] >= previous.raw[k])
                 errors.push_back(name + ": a leitura não diminuiu. Informe a inicial depois do reset ou da troca (0 se foi zerado)");
             if (c.lastOld[k] < previous.raw[k] - kTolerance)
-                errors.push_back(name + ": a leitura final antes do reset é menor que a de " + describe(previous.month));
+                errors.push_back(name + ": a leitura final antes do reset é menor que a anterior, de " + formatDate(previous.at));
             if (c.raw[k] < (std::isnan(c.firstNew[k]) ? 0.0 : c.firstNew[k]) - kTolerance)
                 errors.push_back(name + ": a leitura atual é menor que a inicial depois do reset");
         }
     }
     if (!lower.empty())
-        errors.push_back(lower + ": leitura menor que a de " + describe(previous.month) +
+        errors.push_back(lower + ": leitura menor que a anterior, de " + formatDate(previous.at) +
                          ". Se o medidor foi zerado ou trocado, marque essa opção");
     return errors;
 }
@@ -149,6 +151,22 @@ FactorSource factorSourceFrom(const std::string& name) {
     return FactorSource::Registry;
 }
 
+const char* readingKindName(ReadingKind kind) {
+    return kind == ReadingKind::Opening ? "abertura" : kind == ReadingKind::Pause ? "pausa" : "leitura";
+}
+
+ReadingKind readingKindFrom(const std::string& name) {
+    return name == "abertura" ? ReadingKind::Opening : name == "pausa" ? ReadingKind::Pause : ReadingKind::Normal;
+}
+
+const char* readingOriginName(ReadingOrigin origin) {
+    return origin == ReadingOrigin::Typed ? "manual" : origin == ReadingOrigin::Memory ? "memoria" : "modbus";
+}
+
+ReadingOrigin readingOriginFrom(const std::string& name) {
+    return name == "manual" ? ReadingOrigin::Typed : name == "memoria" ? ReadingOrigin::Memory : ReadingOrigin::Modbus;
+}
+
 std::string ClosingEdit::text() const {
     std::string out;
     for (const auto& c : changes) out += (out.empty() ? "" : "; ") + c.text;
@@ -163,26 +181,70 @@ std::string ClosingEdit::text(const std::vector<size_t>& energies) const {
 }
 
 std::string Closing::status() const {
-    if (months == 0) return "Primeira leitura";
+    if (kind == ReadingKind::Opening) return "Abertura";
     if (std::isnan(consumption[kActiveEnergy])) return "Leitura inconsistente";
     std::string text = restarted ? (minimum ? "Reset ou troca, consumo mínimo" : "Reset ou troca") : "Normal";
     if (months > 1) text = (restarted ? text + ", " : std::string()) + "Acumula " + std::to_string(months) + " meses";
+    if (kind == ReadingKind::Pause) text = text == "Normal" ? "Fechamento com pausa" : text + ", com pausa";
     return text;
 }
 
-const Closing* ConsumptionLog::find(const Month& month) const {
-    for (const auto& c : m_closings) if (c.month == month) return &c;
+const Closing* ConsumptionLog::find(int id) const {
+    for (const auto& c : m_closings) if (c.id == id) return &c;
     return nullptr;
+}
+
+const Closing* ConsumptionLog::previous(const Closing& closing) const {
+    if (closing.kind == ReadingKind::Opening) return nullptr;
+    const Closing* found = nullptr;
+    for (const auto& c : m_closings) if (c.at < closing.at && c.id != closing.id) found = &c;
+    return found;
+}
+
+MonthTotal ConsumptionLog::total(const Month& month) const {
+    MonthTotal t;
+    for (const auto& c : m_closings) {
+        if (c.month != month || c.kind == ReadingKind::Opening) continue;
+        t.closings.push_back(&c);
+        t.unsure |= c.minimum || c.months > 1;
+        for (size_t k = 0; k < kEnergies.size(); ++k)
+            if (!std::isnan(c.consumption[k])) t.consumption[k] = (std::isnan(t.consumption[k]) ? 0 : t.consumption[k]) + c.consumption[k];
+    }
+    return t;
+}
+
+bool ConsumptionLog::pending(const Month& month) const {
+    if (m_closings.empty()) return true;
+    const auto& last = m_closings.back();
+    if (last.kind == ReadingKind::Pause) return false;
+    return last.kind == ReadingKind::Opening ? last.month <= month : last.month < month;
+}
+
+Closing ConsumptionLog::draft(LocalTime now) const {
+    Closing c;
+    c.at = now;
+    if (m_closings.empty() || paused()) {
+        c.kind = ReadingKind::Opening;
+        c.month = openingMonth(now);
+        return c;
+    }
+    c.month = std::max(closingMonth(now), m_closings.back().month);
+    if (!pending(c.month) && c.month < monthOf(now)) c.month = c.month.plus(1); // já fechado: o seguinte
+    return c;
 }
 
 ClosingCheck ConsumptionLog::check(const Closing& closing) const {
     ClosingCheck r;
     r.computed = closing;
-    const Closing* next = nullptr;
+    const bool opening = closing.kind == ReadingKind::Opening;
+    std::optional<Closing> next;
+    bool other = false;
     for (const auto& c : m_closings) {
-        if (c.month < closing.month) r.previous = c;
-        else if (c.month == closing.month) r.replaces = true;
-        else if (!next) next = &c;
+        if (c.id == closing.id && closing.id) continue;
+        other = true;
+        if (c.at == closing.at) r.errors.push_back("Já existe uma leitura nessa data e hora");
+        else if (c.at < closing.at) r.previous = c;
+        else if (!next) next = c;
     }
 
     if (closing.month.year < 2000 || closing.month.year > 2100 || closing.month.month < 1 || closing.month.month > 12)
@@ -191,7 +253,9 @@ ClosingCheck ConsumptionLog::check(const Closing& closing) const {
         r.errors.push_back("A data da leitura está no futuro");
     // A leitura fecha o mês de referência perto da virada; longe disso, é engano de mês ou de data.
     const int distance = monthOf(closing.at).since(closing.month);
-    if (distance < 0 || distance > 1)
+    if (opening && (distance < -1 || distance > 0))
+        r.errors.push_back("O primeiro mês a faturar deve ser o da abertura ou o seguinte");
+    if (!opening && (distance < 0 || distance > 1))
         r.errors.push_back("A data da leitura deve cair no mês de referência ou no seguinte");
     if (!(closing.factor > 0)) r.errors.push_back("Fator inválido");
     if (std::isnan(closing.raw[kActiveEnergy])) r.errors.push_back("Informe a leitura de energia ativa consumida");
@@ -199,23 +263,37 @@ ClosingCheck ConsumptionLog::check(const Closing& closing) const {
         if (closing.raw[k] < 0 || closing.lastOld[k] < 0 || closing.firstNew[k] < 0)
             r.errors.push_back(std::string(kEnergies[k].name) + ": a leitura não pode ser negativa");
 
+    if (!r.previous && !opening)
+        r.errors.push_back(other ? "A data deve ser posterior à da abertura, " + formatDateTime(next->at) : "A primeira leitura é sempre uma abertura");
+    if (opening && closing.restarted) r.errors.push_back("Reset ou troca não se aplica a uma abertura");
     if (r.previous) {
-        for (auto& e : conflicts(closing, *r.previous)) r.errors.push_back(std::move(e));
-    } else if (closing.restarted) {
-        r.errors.push_back("Não há leitura anterior: reset ou troca não se aplica à primeira leitura");
+        const bool paused = r.previous->kind == ReadingKind::Pause;
+        if (opening && !paused) r.errors.push_back("O ciclo anterior está aberto. Para uma nova abertura, antes feche com pausa");
+        if (!opening && paused) r.errors.push_back("O medidor está pausado desde " + formatDate(r.previous->at) + ". Registre uma abertura");
+        if (closing.month < r.previous->month) r.errors.push_back("O mês deve ser " + formatMonth(r.previous->month) + " ou posterior, por causa da leitura anterior");
+        if (!opening) for (auto& e : conflicts(closing, *r.previous)) r.errors.push_back(std::move(e));
     }
     compute(r.computed, r.previous ? &*r.previous : nullptr);
 
     if (next) {
-        if (!conflicts(*next, closing).empty())
-            r.errors.push_back("Incompatível com a leitura seguinte, de " + describe(next->month) + " (" +
-                               formatDate(next->at) + ", " + formatNumber(next->raw[kActiveEnergy], 3) + " kWh)");
-        else
-            r.warnings.push_back("O consumo de " + describe(next->month) + " será recalculado");
+        const std::string which = "a leitura seguinte, de " + formatDate(next->at);
+        const bool reopens = next->kind == ReadingKind::Opening;
+        if (reopens && closing.kind != ReadingKind::Pause)
+            r.errors.push_back("Incompatível com " + which + ", que é uma abertura");
+        else if (!reopens && closing.kind == ReadingKind::Pause)
+            r.errors.push_back("Só dá para pausar na última leitura, e " + which + ", continua o ciclo");
+        else if (next->month < closing.month || (!reopens && !conflicts(*next, closing).empty()))
+            r.errors.push_back("Incompatível com " + which + " (" + formatMonth(next->month) + ", " + formatNumber(next->raw[kActiveEnergy], 3) + " kWh)");
+        else if (!reopens)
+            r.warnings.push_back("O consumo de " + formatMonth(next->month) + " será recalculado");
     }
     if (!r.previous) return r;
 
     const auto& c = r.computed;
+    if (opening) return r;
+    if (!closing.id && r.previous->kind == ReadingKind::Normal && r.previous->month == closing.month)
+        r.warnings.push_back("O mês " + formatMonth(closing.month) + " já tem um fechamento, em " + formatDate(r.previous->at) +
+                             ". Este será outro ciclo do mesmo mês");
     if (c.minimum)
         r.warnings.push_back("Sem a leitura final antes do reset, o consumo calculado é o mínimo: falta o que foi "
                              "consumido entre a leitura anterior e o reset");
@@ -231,7 +309,7 @@ ClosingCheck ConsumptionLog::check(const Closing& closing) const {
     double sum = 0;
     int count = 0;
     for (auto it = m_closings.rbegin(); it != m_closings.rend() && count < 6; ++it) {
-        if (it->month >= closing.month || it->minimum || !(it->dailyAverage() > 0)) continue;
+        if (it->at >= closing.at || it->id == closing.id || it->minimum || !(it->dailyAverage() > 0)) continue;
         sum += it->dailyAverage();
         ++count;
     }
@@ -249,25 +327,41 @@ ConsumptionLog::ConsumptionLog(std::vector<Closing> closings) : m_closings(std::
 
 void ConsumptionLog::put(const Closing& closing) {
     if (const auto result = check(closing); !result.errors.empty()) throw std::runtime_error(result.errors.front());
-    std::erase_if(m_closings, [&](const Closing& c) { return c.month == closing.month; });
-    m_closings.push_back(closing);
-    std::sort(m_closings.begin(), m_closings.end(), [](const Closing& a, const Closing& b) { return a.month < b.month; });
+    Closing added = closing;
+    if (!added.id) {
+        for (const auto& c : m_closings) added.id = std::max(added.id, c.id);
+        ++added.id;
+    }
+    std::erase_if(m_closings, [&](const Closing& c) { return c.id == added.id; });
+    m_closings.push_back(added);
+    std::sort(m_closings.begin(), m_closings.end(), [](const Closing& a, const Closing& b) { return a.at < b.at; });
     computeAll(m_closings);
 }
 
-void ConsumptionLog::erase(const Month& month) {
+void ConsumptionLog::erase(int id) {
     auto closings = m_closings;
-    std::erase_if(closings, [&](const Closing& c) { return c.month == month; });
-    // Um reset marcado na leitura seguinte foi informado em relação à que está sendo excluída.
-    for (size_t i = 0; i < closings.size(); ++i) {
-        if (closings[i].month < month) continue;
-        if (i == 0) {
-            closings[i].restarted = false;
-            closings[i].lastOld = closings[i].firstNew = kNoValues;
-        } else if (const auto errors = conflicts(closings[i], closings[i - 1]); !errors.empty()) {
-            throw std::runtime_error("A leitura de " + describe(closings[i].month) + " ficaria inconsistente. " + errors.front());
+    const auto it = std::find_if(closings.begin(), closings.end(), [&](const Closing& c) { return c.id == id; });
+    if (it == closings.end()) return;
+    const bool last = it + 1 == closings.end();
+    if (const auto next = closings.erase(it); !last) {
+        const std::string which = "a leitura seguinte, de " + formatDate(next->at);
+        if (next == closings.begin()) {
+            // A seguinte passa a ser a abertura. O reset marcado nela era em relação à excluída.
+            if (next->kind == ReadingKind::Pause) throw std::runtime_error("Antes, exclua " + which);
+            if (next->kind == ReadingKind::Normal) {
+                next->kind = ReadingKind::Opening;
+                next->month = next->month.plus(1);
+            }
+            next->restarted = false;
+            next->lastOld = next->firstNew = kNoValues;
+        } else {
+            const auto& previous = *(next - 1);
+            if ((next->kind == ReadingKind::Opening) != (previous.kind == ReadingKind::Pause))
+                throw std::runtime_error("Antes, exclua " + which);
+            if (next->kind != ReadingKind::Opening)
+                if (const auto errors = conflicts(*next, previous); !errors.empty())
+                    throw std::runtime_error("Sem esta leitura, " + which + ", ficaria inconsistente. " + errors.front());
         }
-        break;
     }
     computeAll(closings);
     m_closings = std::move(closings);
@@ -315,7 +409,7 @@ ConsumptionLog ConsumptionLog::fromCsv(const std::filesystem::path& file) {
         const auto when = parseDateTime(value("data_leitura", true));
         if (!when) fail("data_leitura");
         c.at = *when;
-        c.manual = value("origem", false) == "manual";
+        c.origin = readingOriginFrom(value("origem", false));
         c.factor = number("fator", true);
         if (!(c.factor > 0)) fail("fator");
         c.factorSource = factorSourceFrom(value("fator_origem", false));
@@ -328,24 +422,30 @@ ConsumptionLog ConsumptionLog::fromCsv(const std::filesystem::path& file) {
             c.firstNew[k] = number(prefix + "_inicial_depois", false);
         }
         if (!closings.empty() && c.month <= closings.back().month) fail("mes"); // repetido ou fora de ordem
+        c.id = static_cast<int>(closings.size()) + 1;
         closings.push_back(std::move(c));
+    }
+    if (!closings.empty()) { // a primeira leitura daquelas versões é a abertura
+        closings.front().kind = ReadingKind::Opening;
+        closings.front().month = closings.front().month.plus(1);
+        closings.front().restarted = false;
     }
     return ConsumptionLog(std::move(closings));
 }
 
 std::string ConsumptionLog::toCsv() const {
-    std::string out = std::string(kBom) + "ano;mes;data_leitura;origem;situacao;dias;fator;fator_origem";
+    std::string out = std::string(kBom) + "ano;mes;tipo;data_leitura;origem;situacao;dias;fator;fator_origem";
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_leitura;" + e.column + "_consumo";
-    out += ";media_diaria;reset";
+    out += ";ativa_na_pausa;media_diaria;reset";
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_final_antes;" + e.column + "_inicial_depois";
     out += ";observacao;edicao\r\n";
     for (const auto& c : m_closings) {
-        out += std::to_string(c.month.year) + ';' + std::to_string(c.month.month) + ';' + formatDateTime(c.at) + ';' +
-               (c.manual ? "manual" : "modbus") + ';' + quoted(c.status()) + ';' +
+        out += std::to_string(c.month.year) + ';' + std::to_string(c.month.month) + ';' + readingKindName(c.kind) + ';' + formatDateTime(c.at) + ';' +
+               readingOriginName(c.origin) + ';' + quoted(c.status()) + ';' +
                (c.months ? plainNumber(c.days, 1) : "") + ';' + plainNumber(c.factor, 9) + ';' + factorSourceName(c.factorSource);
         for (size_t k = 0; k < kEnergies.size(); ++k)
             out += ';' + plainNumber(c.raw[k]) + ';' + plainNumber(c.consumption[k], 3);
-        out += ';' + plainNumber(c.dailyAverage(), 3) + ';' + (c.restarted ? "sim" : "nao");
+        out += ';' + plainNumber(c.unbilled[kActiveEnergy], 3) + ';' + plainNumber(c.dailyAverage(), 3) + ';' + (c.restarted ? "sim" : "nao");
         for (size_t k = 0; k < kEnergies.size(); ++k) out += ';' + plainNumber(c.lastOld[k]) + ';' + plainNumber(c.firstNew[k]);
         out += ';' + quoted(c.note) + ';' + quoted(c.edit ? "Editada em " + formatDateTime(c.edit->at).substr(0, 16) + ": " + c.edit->text() : "") + "\r\n";
     }

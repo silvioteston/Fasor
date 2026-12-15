@@ -49,6 +49,11 @@ Month closingMonth(LocalTime time) {
     return Month{p.year, p.month}.plus(p.day <= 15 ? -1 : 0);
 }
 
+Month openingMonth(LocalTime time) {
+    const auto p = split(time);
+    return Month{p.year, p.month}.plus(p.day > 25 ? 1 : 0);
+}
+
 std::string formatDateTime(LocalTime time) {
     const auto p = split(time);
     char text[80];

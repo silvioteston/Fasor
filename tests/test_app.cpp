@@ -186,7 +186,13 @@ Closing closingAt(Month month, const char* at, double active) {
     c.month = month;
     c.at = parseDateTime(at).value();
     c.raw[kActiveEnergy] = active;
-    c.manual = true;
+    c.origin = ReadingOrigin::Typed;
+    return c;
+}
+
+Closing openingAt(Month month, const char* at, double active) {
+    auto c = closingAt(month, at, active);
+    c.kind = ReadingKind::Opening;
     return c;
 }
 
@@ -197,7 +203,7 @@ TEST_CASE("histórico de consumo acompanha o medidor") {
     std::map<std::string, std::string> errors;
     MeterService service(dir.path);
     const int a = service.save(0, sample(), errors);
-    CHECK(service.putClosing(a, closingAt({2025, 10}, "31/10/2025", 100)).empty());
+    CHECK(service.putClosing(a, openingAt({2025, 11}, "31/10/2025", 100)).empty());
 
     auto config = service.find(a)->config;
     config.name = "Bloco A/B";
@@ -229,10 +235,15 @@ TEST_CASE("suspeita de TC invertido pela energia fornecida") {
         c.raw[1] = out;
         return c;
     };
+    const auto first = [&](const char* at, double in, double out) {
+        auto c = with({2025, 11}, at, in, out);
+        c.kind = ReadingKind::Opening;
+        return c;
+    };
     // Como no medidor real: 1,2 kWh consumidos e 1074 fornecidos
-    CHECK(!service.find(id)->suppliedWarning(with({2025, 10}, "31/10/2025", 1.2, 1074)).empty());
-    CHECK(service.find(id)->suppliedWarning(with({2025, 10}, "31/10/2025", 1000, 5)).empty());
-    CHECK(service.putClosing(id, with({2025, 10}, "31/10/2025", 1000, 500)).empty());
+    CHECK(!service.find(id)->suppliedWarning(first("31/10/2025", 1.2, 1074)).empty());
+    CHECK(service.find(id)->suppliedWarning(first("31/10/2025", 1000, 5)).empty());
+    CHECK(service.putClosing(id, first("31/10/2025", 1000, 500)).empty());
     CHECK(service.check(*service.find(id), with({2025, 11}, "30/11/2025", 1100, 500)).warnings.empty()); // só o do mês conta
     CHECK(service.check(*service.find(id), with({2025, 11}, "30/11/2025", 1100, 550)).warnings.size() == 1);
 
@@ -304,9 +315,10 @@ TEST_CASE("relatório e exportação de um medidor") {
         return service.save(0, m, errors);
     };
     const int a = add("A"), b = add("B");
-    CHECK(service.putClosing(a, closingAt({2025, 10}, "31/10/2025", 100)).empty());
+    CHECK(service.putClosing(a, openingAt({2025, 11}, "31/10/2025", 100)).empty());
     CHECK(service.putClosing(a, closingAt({2025, 11}, "30/11/2025", 400)).empty());
-    CHECK(service.find(a)->log.find({2025, 11})->consumption[kActiveEnergy] == 300);
+    const auto last = [&](int id) { return service.find(id)->log.closings().back(); };
+    CHECK(last(a).consumption[kActiveEnergy] == 300);
 
     fs::path file;
     const auto read = [](const fs::path& path) {
@@ -320,8 +332,8 @@ TEST_CASE("relatório e exportação de um medidor") {
     };
     CHECK(service.exportLog(a, file).empty());
     CHECK(file == dir.path / "exportados" / "A.csv");
-    CHECK(count(read(file), "\r\n") == 3); // cabeçalho e dois meses
-    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    CHECK(count(read(file), "\r\n") == 3); // cabeçalho e duas leituras
+    CHECK(service.writeReport(a, last(a).id, file).empty());
     CHECK(file == dir.path / "relatorios" / "2025-11 A.html");
     std::string html = read(file);
     CHECK(count(html, "<section") == 1);
@@ -329,24 +341,46 @@ TEST_CASE("relatório e exportação de um medidor") {
     CHECK(html.find("Gerado pelo Fasor " + appVersion()) != std::string::npos);
     CHECK(html.find("edição manual") == std::string::npos);
 
-    // A edição de outubro altera o consumo de outubro e o de novembro.
-    CHECK(service.putClosing(a, closingAt({2025, 10}, "31/10/2025", 110)).empty());
-    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    // A edição da abertura altera o consumo de novembro, e a observação dela também aparece.
+    auto edited = service.find(a)->log.closings()[0];
+    edited.raw[kActiveEnergy] = 110;
+    edited.note = "Conforme a foto do visor";
+    CHECK(service.putClosing(a, edited).empty());
+    CHECK(service.writeReport(a, last(a).id, file).empty());
     html = read(file);
     CHECK(html.find("290,00 kWh*") != std::string::npos);
-    CHECK(html.find("Anterior*") != std::string::npos);
+    CHECK(html.find("Abertura*") != std::string::npos);
     CHECK(html.find("Atual*") == std::string::npos);
-    CHECK(html.find("energia ativa consumida de 100,000 para 110,000") != std::string::npos);
+    CHECK(html.find("energia ativa consumida de 100,000 para 110,000. Observação: Conforme a foto do visor") != std::string::npos);
+
+    // Leituras da memória de massa: a origem aparece, e a observação da abertura também.
+    const int m = add("M");
+    auto fromMemory = openingAt({2025, 11}, "01/11/2025", 100);
+    fromMemory.origin = ReadingOrigin::Memory;
+    fromMemory.note = "45 minutos sem registro";
+    CHECK(service.putClosing(m, fromMemory).empty());
+    fromMemory = closingAt({2025, 11}, "01/12/2025", 400);
+    fromMemory.origin = ReadingOrigin::Memory;
+    CHECK(service.putClosing(m, fromMemory).empty());
+    CHECK(service.writeReport(m, last(m).id, file).empty());
+    html = read(file);
+    CHECK(html.find("<dd class=\"wide\">Memória de massa do medidor") != std::string::npos);
+    CHECK(html.find("<dt>Abertura</dt><dd class=\"wide\">Da memória de massa do medidor. 45 minutos sem registro</dd>") != std::string::npos);
+    CHECK(html.find("edição manual") == std::string::npos);
 
     // A energia reativa fica fora do relatório, e editar só ela não marca o consumo.
     auto reactive = closingAt({2025, 12}, "31/12/2025", 500);
     reactive.raw[1] = 3;
     reactive.raw[2] = 10;
+    auto start = openingAt({2025, 12}, "30/11/2025", 400);
+    start.raw[1] = 1;
+    CHECK(service.putClosing(b, start).empty());
     CHECK(service.putClosing(b, reactive).empty());
+    reactive.id = last(b).id;
     reactive.raw[2] = 20;
     CHECK(service.putClosing(b, reactive).empty());
-    CHECK(service.find(b)->log.find({2025, 12})->edit->text() == "energia reativa indutiva de 10,000 para 20,000");
-    CHECK(service.writeReport(b, {2025, 12}, file).empty());
+    CHECK(last(b).edit->text() == "energia reativa indutiva de 10,000 para 20,000");
+    CHECK(service.writeReport(b, last(b).id, file).empty());
     html = read(file);
     CHECK(html.find("eativa") == std::string::npos);
     CHECK(html.find("ativa fornecida") == std::string::npos);
@@ -355,9 +389,17 @@ TEST_CASE("relatório e exportação de um medidor") {
     auto solar = service.find(b)->config;
     solar.generation = Generation::Solar;
     CHECK(service.save(b, solar, errors) == b);
-    CHECK(service.writeReport(b, {2025, 12}, file).empty());
+    CHECK(service.writeReport(b, last(b).id, file).empty());
     CHECK(read(file).find("Energia ativa fornecida") != std::string::npos);
-    CHECK(service.eraseClosing(b, {2025, 12}).empty());
+
+    // Outro ciclo no mesmo mês tem o próprio relatório.
+    auto second = closingAt({2025, 12}, "01/01/2026", 503);
+    second.raw[1] = 3;
+    CHECK(service.putClosing(b, second).empty());
+    CHECK(service.writeReport(b, last(b).id, file).empty());
+    CHECK(toUtf8(file.filename()) == "2025-12 B ciclo 2.html");
+    CHECK(read(file).find("dezembro de 2025, ciclo 2 de 2") != std::string::npos);
+    while (!service.find(b)->log.closings().empty()) REQUIRE(service.eraseClosing(b, last(b).id).empty());
 
     // Sem conexão, nada é registrado, e quem já tem leitura fica de fora.
     const auto batch = service.registerAll({2025, 11});
@@ -368,13 +410,13 @@ TEST_CASE("relatório e exportação de um medidor") {
     auto odd = service.find(a)->config;
     odd.name = "A <b>&\"";
     CHECK(service.save(a, odd, errors) == a);
-    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    CHECK(service.writeReport(a, last(a).id, file).empty());
     html = read(file);
     CHECK(count(html, "<section") == 1);
     CHECK(html.find("<h1>A &lt;b&gt;&amp;&quot;</h1>") != std::string::npos);
 
-    CHECK(service.eraseClosing(a, {2025, 10}).empty());
-    CHECK(std::isnan(service.find(a)->log.find({2025, 11})->consumption[kActiveEnergy])); // virou a primeira
+    CHECK(service.eraseClosing(a, edited.id).empty());
+    CHECK(last(a).kind == ReadingKind::Opening); // virou a primeira
 }
 
 TEST_CASE("fator de energia segue a escala do mapa") {

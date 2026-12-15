@@ -156,6 +156,11 @@ RegisterMap build(const YAML::Node& root) {
         map.ratios = r;
     }
 
+    if (const auto memory = root["memoria_massa"]) {
+        if (required<std::string>(memory, "protocolo", "memoria_massa") != "cck") invalid("memoria_massa: protocolo desconhecido");
+        map.memoryPort = inRange(optional(memory, "porta", 5003, "memoria_massa"), 1, 65535, "porta", "memoria_massa");
+    }
+
     const auto parameters = root["parametros"];
     if (!parameters || !parameters.IsSequence() || parameters.size() == 0) invalid("falta a lista 'parametros'");
     std::set<std::string> ids;

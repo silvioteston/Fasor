@@ -156,6 +156,7 @@ void App::drawForm() {
                         // Porta e unit acompanham o modelo, a não ser que o usuário os tenha mudado.
                         const RegisterMap* before = currentMap();
                         if (!before || c.port == before->port) c.port = entry.map->port;
+                        if (entry.map->memoryPort && (!before || !before->memoryPort || c.memoryPort == before->memoryPort)) c.memoryPort = entry.map->memoryPort;
                         if (!before || c.unit == before->unit) c.unit = entry.map->unit;
                         if (!entry.map->usesRatios()) c.rtc = c.rtp = "1"; // os campos deixam de aparecer
                         c.map = entry.key;
@@ -168,6 +169,7 @@ void App::drawForm() {
         f.text("IP", "host", c.host);
         f.integer("Porta", "porta", c.port);
         f.integer("Unit ID", "unit", c.unit);
+        if (const auto* map = currentMap(); map && map->memoryPort) f.integer("Porta da memória", "porta_memoria", c.memoryPort, "Da memória de massa do medidor");
         f.integer("Intervalo (s)", "intervalo_s", c.intervalS, "De 1 a 3600 (1 hora)");
         ImGui::EndTable();
     }
