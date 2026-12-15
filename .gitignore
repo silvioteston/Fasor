@@ -7,3 +7,7 @@ __pycache__/
 # Dados de uso do app: nunca versionar
 /fasor.yaml
 /dados/
+# Capturas de rede: contêm IPs e podem conter senhas
+/tools/capturas/
+*.pcap
+*.pcapng
