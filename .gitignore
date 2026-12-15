@@ -1,0 +1,9 @@
+build*/
+out/
+.vs/
+.vscode/
+__pycache__/
+*.pyc
+# Dados de uso do app: nunca versionar
+/fasor.yaml
+/dados/

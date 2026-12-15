@@ -1,0 +1,212 @@
+#include "medidor/RegisterMap.h"
+
+#include <yaml-cpp/yaml.h>
+
+#include <bit>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <set>
+#include <stdexcept>
+
+namespace fasor {
+
+namespace {
+
+constexpr int kMaxRegistersPerRequest = 125;
+
+[[noreturn]] void invalid(const std::string& message) { throw std::runtime_error(message); }
+
+template <typename T>
+T required(const YAML::Node& node, const char* key, const std::string& where) {
+    if (!node.IsMap() || !node[key]) invalid(where + ": falta o campo '" + key + "'");
+    try {
+        return node[key].as<T>();
+    } catch (const YAML::Exception&) {
+        invalid(where + ": valor inválido em '" + key + "'");
+    }
+}
+
+template <typename T>
+T optional(const YAML::Node& node, const char* key, T fallback, const std::string& where) {
+    return node && node.IsMap() && node[key] ? required<T>(node, key, where) : fallback;
+}
+
+int inRange(int value, int min, int max, const char* key, const std::string& where) {
+    if (value < min || value > max)
+        invalid(where + ": '" + key + "' deve estar entre " + std::to_string(min) + " e " + std::to_string(max));
+    return value;
+}
+
+ByteOrder parseByteOrder(const std::string& s) {
+    if (s == "ABCD") return ByteOrder::ABCD;
+    if (s == "BADC") return ByteOrder::BADC;
+    if (s == "CDAB") return ByteOrder::CDAB;
+    if (s == "DCBA") return ByteOrder::DCBA;
+    invalid("leitura: ordem_bytes desconhecida '" + s + "'");
+}
+
+ValueType parseType(const std::string& s, const std::string& where) {
+    if (s == "float32") return ValueType::Float32;
+    if (s == "float32_par") return ValueType::Float32Pair;
+    if (s == "int16") return ValueType::Int16;
+    if (s == "uint16") return ValueType::UInt16;
+    if (s == "int32") return ValueType::Int32;
+    if (s == "uint32") return ValueType::UInt32;
+    invalid(where + ": tipo desconhecido '" + s + "'");
+}
+
+Scale parseScale(const YAML::Node& node, const std::string& where) {
+    if (!node) return {};
+    const auto text = node.as<std::string>("");
+    if (text == "rtc") return {1.0, true, false};
+    if (text == "rtp") return {1.0, false, true};
+    if (text == "rtc*rtp") return {1.0, true, true};
+    double factor = 0.0;
+    if (!YAML::convert<double>::decode(node, factor) || !std::isfinite(factor))
+        invalid(where + ": escala desconhecida '" + text + "'");
+    return {factor, false, false};
+}
+
+int registersOf(ValueType type) {
+    switch (type) {
+        case ValueType::Int16:
+        case ValueType::UInt16:      return 1;
+        case ValueType::Float32Pair: return 4;
+        default:                     return 2;
+    }
+}
+
+uint16_t word16(const uint8_t* p, ByteOrder order) {
+    const bool swapped = order == ByteOrder::BADC || order == ByteOrder::DCBA;
+    return static_cast<uint16_t>(swapped ? (p[1] << 8) | p[0] : (p[0] << 8) | p[1]);
+}
+
+uint32_t word32(const uint8_t* p, ByteOrder order) {
+    const uint32_t first = word16(p, order);
+    const uint32_t second = word16(p + 2, order);
+    const bool lowWordFirst = order == ByteOrder::CDAB || order == ByteOrder::DCBA;
+    return lowWordFirst ? (second << 16) | first : (first << 16) | second;
+}
+
+double decodeRaw(const uint8_t* p, ValueType type, ByteOrder order) {
+    const auto real = [&](const uint8_t* q) { return static_cast<double>(std::bit_cast<float>(word32(q, order))); };
+    switch (type) {
+        case ValueType::Float32:     return real(p);
+        case ValueType::Float32Pair: return real(p) + real(p + 4) * 1e-6;
+        case ValueType::Int16:       return static_cast<int16_t>(word16(p, order));
+        case ValueType::UInt16:      return word16(p, order);
+        case ValueType::Int32:       return static_cast<int32_t>(word32(p, order));
+        case ValueType::UInt32:      return word32(p, order);
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
+
+bool contains(const RegisterBlock& block, const Parameter& p) {
+    return p.address >= block.start && p.address + registersOf(p.type) <= block.start + block.count;
+}
+
+RegisterMap build(const YAML::Node& root) {
+    if (!root.IsMap()) invalid("o arquivo não é um mapa de registradores");
+    RegisterMap map;
+
+    const auto meter = root["medidor"];
+    if (!meter) invalid("falta a seção 'medidor'");
+    map.brand = required<std::string>(meter, "marca", "medidor");
+    map.models = required<std::vector<std::string>>(meter, "modelos", "medidor");
+    if (map.models.empty()) invalid("medidor: informe ao menos um modelo");
+
+    const auto connection = root["conexao"];
+    map.port = static_cast<uint16_t>(inRange(optional(connection, "porta", 502, "conexao"), 1, 65535, "porta", "conexao"));
+    map.timeoutMs = inRange(optional(connection, "timeout_ms", 1000, "conexao"), 50, 60000, "timeout_ms", "conexao");
+
+    const auto reading = root["leitura"];
+    if (!reading) invalid("falta a seção 'leitura'");
+    map.function = static_cast<uint8_t>(inRange(optional(reading, "funcao", 3, "leitura"), 3, 4, "funcao", "leitura"));
+    map.byteOrder = parseByteOrder(required<std::string>(reading, "ordem_bytes", "leitura"));
+    const auto blocks = reading["blocos"];
+    if (!blocks || !blocks.IsSequence() || blocks.size() == 0) invalid("leitura: informe ao menos um bloco");
+    for (const auto& node : blocks) {
+        const int start = inRange(required<int>(node, "inicio", "bloco"), 0, 65535, "inicio", "bloco");
+        const int count = inRange(required<int>(node, "quantidade", "bloco"), 1, kMaxRegistersPerRequest, "quantidade", "bloco");
+        if (start + count > 65536) invalid("bloco: passa do último endereço Modbus");
+        map.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint16_t>(count)});
+    }
+
+    const auto parameters = root["parametros"];
+    if (!parameters || !parameters.IsSequence() || parameters.size() == 0) invalid("falta a lista 'parametros'");
+    std::set<std::string> ids;
+    for (const auto& node : parameters) {
+        Parameter p;
+        p.id = required<std::string>(node, "id", "parâmetro");
+        const std::string where = "parâmetro '" + p.id + "'";
+        if (!ids.insert(p.id).second) invalid(where + ": id repetido");
+        p.name = required<std::string>(node, "nome", where);
+        p.group = optional<std::string>(node, "grupo", "Outros", where);
+        p.unit = optional<std::string>(node, "unidade", "", where);
+        p.address = static_cast<uint16_t>(inRange(required<int>(node, "endereco", where), 0, 65535, "endereco", where));
+        p.type = parseType(required<std::string>(node, "tipo", where), where);
+        p.scale = parseScale(node["escala"], where);
+        p.decimals = inRange(optional(node, "casas", 2, where), 0, 6, "casas", where);
+
+        bool covered = false;
+        for (const auto& block : map.blocks) covered = covered || contains(block, p);
+        if (!covered) invalid(where + ": endereço fora dos blocos de leitura");
+        map.parameters.push_back(std::move(p));
+    }
+    return map;
+}
+
+} // namespace
+
+RegisterMap RegisterMap::parse(const std::string& yaml) {
+    try {
+        return build(YAML::Load(yaml));
+    } catch (const YAML::ParserException& e) {
+        invalid("YAML inválido na linha " + std::to_string(e.mark.line + 1) + ": " + e.msg);
+    } catch (const YAML::Exception& e) {
+        invalid(std::string("YAML inválido: ") + e.what());
+    }
+}
+
+RegisterMap RegisterMap::load(const std::filesystem::path& file) {
+    const auto u8name = file.filename().u8string();
+    const std::string name(u8name.begin(), u8name.end());
+    // Abre pelo path, e não por string: no Windows isso preserva acentos no caminho.
+    std::ifstream in(file, std::ios::binary);
+    if (!in) invalid("Não foi possível abrir o mapa " + name);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    try {
+        return parse(text);
+    } catch (const std::runtime_error& e) {
+        invalid(name + ": " + e.what());
+    }
+}
+
+int RegisterMap::indexOf(std::string_view id) const {
+    for (size_t i = 0; i < parameters.size(); ++i)
+        if (parameters[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+std::vector<double> RegisterMap::decode(const std::vector<std::vector<uint8_t>>& blockData,
+                                        double rtc, double rtp) const {
+    constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+    std::vector<double> values;
+    values.reserve(parameters.size());
+    for (const auto& p : parameters) {
+        double value = kNaN;
+        for (size_t i = 0; i < blocks.size() && i < blockData.size(); ++i) {
+            if (!contains(blocks[i], p)) continue;
+            const size_t offset = static_cast<size_t>(p.address - blocks[i].start) * 2;
+            if (offset + static_cast<size_t>(registersOf(p.type)) * 2 <= blockData[i].size())
+                value = p.scale.apply(decodeRaw(blockData[i].data() + offset, p.type, byteOrder), rtc, rtp);
+            break;
+        }
+        values.push_back(std::isfinite(value) ? value : kNaN);
+    }
+    return values;
+}
+
+} // namespace fasor

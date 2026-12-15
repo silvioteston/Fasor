@@ -1,0 +1,78 @@
+# Mapa de registradores: multimedidores CCK (CCK7550 e CCK7200)
+#
+# Conferido com um medidor real.
+#
+# endereco  endereço Modbus absoluto (base 0) do primeiro registrador do parâmetro
+# tipo      float32, float32_par, int16, uint16, int32 ou uint32
+#           float32_par: dois float32 seguidos, valor = alto + baixo * 1e-6
+# escala    número, rtc, rtp ou rtc*rtp (relações de transformação do cadastro)
+# id        nome interno; os ids v_a, v_b e v_c são os avaliados pelo PRODIST
+
+medidor:
+  marca: CCK
+  modelos: [CCK7550, CCK7200]
+
+conexao:
+  porta: 502
+  timeout_ms: 1000
+
+leitura:
+  funcao: 3             # 3 = holding registers, 4 = input registers
+  ordem_bytes: BADC     # CDAB produz valores errados nos CCK
+  blocos:               # cada bloco é uma requisição (máximo de 125 registradores)
+    - { inicio: 1024, quantidade: 122 }
+
+parametros:
+  # Tensões
+  - { id: v_a, nome: "Tensão A", grupo: "Tensões", endereco: 1026, tipo: float32, escala: rtp, unidade: "V", casas: 1 }
+  - { id: v_b, nome: "Tensão B", grupo: "Tensões", endereco: 1028, tipo: float32, escala: rtp, unidade: "V", casas: 1 }
+  - { id: v_c, nome: "Tensão C", grupo: "Tensões", endereco: 1030, tipo: float32, escala: rtp, unidade: "V", casas: 1 }
+
+  # Correntes
+  - { id: i_a, nome: "Corrente A", grupo: "Correntes", endereco: 1042, tipo: float32, escala: rtc, unidade: "A", casas: 2 }
+  - { id: i_b, nome: "Corrente B", grupo: "Correntes", endereco: 1044, tipo: float32, escala: rtc, unidade: "A", casas: 2 }
+  - { id: i_c, nome: "Corrente C", grupo: "Correntes", endereco: 1046, tipo: float32, escala: rtc, unidade: "A", casas: 2 }
+
+  # Potência ativa
+  - { id: p_a, nome: "Potência ativa A", grupo: "Potência ativa", endereco: 1050, tipo: float32, escala: rtc*rtp, unidade: "W", casas: 0 }
+  - { id: p_b, nome: "Potência ativa B", grupo: "Potência ativa", endereco: 1052, tipo: float32, escala: rtc*rtp, unidade: "W", casas: 0 }
+  - { id: p_c, nome: "Potência ativa C", grupo: "Potência ativa", endereco: 1054, tipo: float32, escala: rtc*rtp, unidade: "W", casas: 0 }
+  - { id: p_3f, nome: "Potência ativa total", grupo: "Potência ativa", endereco: 1056, tipo: float32, escala: rtc*rtp, unidade: "W", casas: 0 }
+
+  # Potência reativa
+  - { id: q_a, nome: "Potência reativa A", grupo: "Potência reativa", endereco: 1058, tipo: float32, escala: rtc*rtp, unidade: "VAr", casas: 0 }
+  - { id: q_b, nome: "Potência reativa B", grupo: "Potência reativa", endereco: 1060, tipo: float32, escala: rtc*rtp, unidade: "VAr", casas: 0 }
+  - { id: q_c, nome: "Potência reativa C", grupo: "Potência reativa", endereco: 1062, tipo: float32, escala: rtc*rtp, unidade: "VAr", casas: 0 }
+  - { id: q_3f, nome: "Potência reativa total", grupo: "Potência reativa", endereco: 1064, tipo: float32, escala: rtc*rtp, unidade: "VAr", casas: 0 }
+
+  # Potência aparente
+  - { id: s_a, nome: "Potência aparente A", grupo: "Potência aparente", endereco: 1066, tipo: float32, escala: rtc*rtp, unidade: "VA", casas: 0 }
+  - { id: s_b, nome: "Potência aparente B", grupo: "Potência aparente", endereco: 1068, tipo: float32, escala: rtc*rtp, unidade: "VA", casas: 0 }
+  - { id: s_c, nome: "Potência aparente C", grupo: "Potência aparente", endereco: 1070, tipo: float32, escala: rtc*rtp, unidade: "VA", casas: 0 }
+  - { id: s_3f, nome: "Potência aparente total", grupo: "Potência aparente", endereco: 1072, tipo: float32, escala: rtc*rtp, unidade: "VA", casas: 0 }
+
+  # Fator de potência
+  - { id: fp_a, nome: "Fator de potência A", grupo: "Fator de potência", endereco: 1074, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_b, nome: "Fator de potência B", grupo: "Fator de potência", endereco: 1076, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_c, nome: "Fator de potência C", grupo: "Fator de potência", endereco: 1078, tipo: float32, escala: 1, unidade: "", casas: 3 }
+  - { id: fp_3f, nome: "Fator de potência total", grupo: "Fator de potência", endereco: 1080, tipo: float32, escala: 1, unidade: "", casas: 3 }
+
+  # Frequência
+  - { id: freq, nome: "Frequência", grupo: "Frequência", endereco: 1082, tipo: float32, escala: 1, unidade: "Hz", casas: 2 }
+
+  # Distorção harmônica
+  - { id: thd_v_a, nome: "DHT de tensão A", grupo: "Distorção harmônica", endereco: 1132, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_v_b, nome: "DHT de tensão B", grupo: "Distorção harmônica", endereco: 1134, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_v_c, nome: "DHT de tensão C", grupo: "Distorção harmônica", endereco: 1136, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_a, nome: "DHT de corrente A", grupo: "Distorção harmônica", endereco: 1138, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_b, nome: "DHT de corrente B", grupo: "Distorção harmônica", endereco: 1140, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+  - { id: thd_i_c, nome: "DHT de corrente C", grupo: "Distorção harmônica", endereco: 1142, tipo: float32, escala: 1, unidade: "%", casas: 1 }
+
+  # Energia
+  - { id: kwh_pos, nome: "Energia ativa consumida", grupo: "Energia", endereco: 1096, tipo: float32_par, escala: rtc*rtp, unidade: "kWh", casas: 2 }
+  - { id: kwh_neg, nome: "Energia ativa fornecida", grupo: "Energia", endereco: 1100, tipo: float32_par, escala: rtc*rtp, unidade: "kWh", casas: 2 }
+  - { id: kvarh_ind, nome: "Energia reativa indutiva", grupo: "Energia", endereco: 1104, tipo: float32_par, escala: rtc*rtp, unidade: "kVArh", casas: 2 }
+  - { id: kvarh_cap, nome: "Energia reativa capacitiva", grupo: "Energia", endereco: 1108, tipo: float32_par, escala: rtc*rtp, unidade: "kVArh", casas: 2 }
+
+  # Equipamento
+  - { id: fw_ver, nome: "Versão do firmware", grupo: "Equipamento", endereco: 1024, tipo: float32, escala: 1, unidade: "", casas: 2 }

@@ -1,0 +1,88 @@
+#include "medidor/RegisterMap.h"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <stdexcept>
+
+using namespace fasor;
+
+namespace {
+
+std::string yamlWith(const std::string& order, const std::string& parameter) {
+    return "medidor: { marca: X, modelos: [Y] }\n"
+           "leitura: { ordem_bytes: " + order + ", blocos: [ { inicio: 100, quantidade: 4 } ] }\n"
+           "parametros:\n  - " + parameter + "\n";
+}
+
+double decodeOne(const std::string& order, const std::string& type, std::vector<uint8_t> bytes,
+                 const std::string& scale = "1", double rtc = 1, double rtp = 1) {
+    const auto map = RegisterMap::parse(yamlWith(
+        order, "{ id: x, nome: X, endereco: 100, tipo: " + type + ", escala: " + scale + " }"));
+    return map.decode({std::move(bytes)}, rtc, rtp).at(0);
+}
+
+} // namespace
+
+// 220.5f = 0x435C8000
+TEST_CASE("float32 nas quatro ordens de bytes") {
+    CHECK(decodeOne("ABCD", "float32", {0x43, 0x5C, 0x80, 0x00}) == 220.5);
+    CHECK(decodeOne("BADC", "float32", {0x5C, 0x43, 0x00, 0x80}) == 220.5);
+    CHECK(decodeOne("CDAB", "float32", {0x80, 0x00, 0x43, 0x5C}) == 220.5);
+    CHECK(decodeOne("DCBA", "float32", {0x00, 0x80, 0x5C, 0x43}) == 220.5);
+}
+
+TEST_CASE("tipos inteiros com sinal e sem sinal") {
+    CHECK(decodeOne("ABCD", "int16", {0xFF, 0xFE}) == -2);
+    CHECK(decodeOne("ABCD", "uint16", {0xFF, 0xFE}) == 65534);
+    CHECK(decodeOne("BADC", "uint16", {0xFE, 0xFF}) == 65534);
+    CHECK(decodeOne("CDAB", "int32", {0xFF, 0xFE, 0xFF, 0xFF}) == -2);
+    CHECK(decodeOne("ABCD", "uint32", {0xFF, 0xFF, 0xFF, 0xFE}) == 4294967294.0);
+}
+
+TEST_CASE("escalas") {
+    const std::vector<uint8_t> raw{0x43, 0x5C, 0x80, 0x00};
+    CHECK(decodeOne("ABCD", "float32", raw, "rtc", 10, 3) == 2205);
+    CHECK(decodeOne("ABCD", "float32", raw, "rtp", 10, 3) == 661.5);
+    CHECK(decodeOne("ABCD", "float32", raw, "rtc*rtp", 10, 3) == 6615);
+    CHECK(decodeOne("ABCD", "float32", raw, "0.5", 10, 3) == 110.25);
+}
+
+TEST_CASE("energia em par de floats não perde a parte fracionária") {
+    // 1234567.0f = 0x4996B438 e 890000.0f = 0x49594900; em float32 o resultado seria 1234567.875
+    const double v = decodeOne("ABCD", "float32_par", {0x49, 0x96, 0xB4, 0x38, 0x49, 0x59, 0x49, 0x00});
+    CHECK(v == doctest::Approx(1234567.89).epsilon(1e-12));
+}
+
+TEST_CASE("valor não finito ou dado faltando vira NaN") {
+    CHECK(std::isnan(decodeOne("ABCD", "float32", {0x7F, 0xC0, 0x00, 0x00})));
+    CHECK(std::isnan(decodeOne("ABCD", "float32", {0x7F, 0x80, 0x00, 0x00})));
+    CHECK(std::isnan(decodeOne("ABCD", "float32", {0x43, 0x5C})));
+}
+
+TEST_CASE("mapa inválido é recusado") {
+    const auto rejects = [](const std::string& order, const std::string& parameter) {
+        CHECK_THROWS_AS(RegisterMap::parse(yamlWith(order, parameter)), std::runtime_error);
+    };
+    rejects("XYZW", "{ id: x, nome: X, endereco: 100, tipo: float32 }");
+    rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: float99 }");
+    rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: float32, escala: rtx }");
+    rejects("ABCD", "{ id: x, nome: X, endereco: 103, tipo: float32 }"); // passa do fim do bloco
+    rejects("ABCD", "{ id: x, nome: X, endereco: 99, tipo: float32 }");
+    rejects("ABCD", "{ id: x, endereco: 100, tipo: float32 }"); // sem nome
+    rejects("ABCD", "{ id: x, nome: X, endereco: 100, tipo: int16 }\n"
+                    "  - { id: x, nome: X, endereco: 101, tipo: int16 }"); // id repetido
+    CHECK_THROWS_AS(RegisterMap::parse("medidor: ["), std::runtime_error);
+    CHECK_THROWS_AS(RegisterMap::parse(""), std::runtime_error);
+    CHECK_THROWS_AS(RegisterMap::load("nao-existe.yaml"), std::runtime_error);
+}
+
+TEST_CASE("mapa CCK distribuído") {
+    const auto map = RegisterMap::load(std::filesystem::path(FASOR_MAPAS) / "cck.yaml");
+    CHECK(map.brand == "CCK");
+    CHECK(map.models == std::vector<std::string>{"CCK7550", "CCK7200"});
+    CHECK(map.byteOrder == ByteOrder::BADC);
+    CHECK(map.parameters.size() == 34);
+    CHECK(map.indexOf("v_a") >= 0);
+    CHECK(map.indexOf("inexistente") == -1);
+}
