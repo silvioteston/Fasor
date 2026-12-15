@@ -21,11 +21,13 @@ FLOATS = 64  # 128 registradores; o firmware antigo só tem os 61 primeiros
 
 
 class Medidor:
-    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado):
+    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado, invertido):
         self.programado = programado
         self.tensao, self.corrente = tensao, corrente
         self.rtc, self.rtp, self.fixo = rtc, rtp, fixo
         self.kwh = 12345.678901
+        self.invertido = invertido
+        self.fornecida = 54321.0 if self.invertido else 0.0
         self.kvarh = 2345.678901
         self.ultimo = time.monotonic()
         self.trava = threading.Lock()
@@ -46,6 +48,8 @@ class Medidor:
             s = [a * b for a, b in zip(v, i)]
             p = [a * b for a, b in zip(s, fp)]
             q = [math.sqrt(a * a - b * b) for a, b in zip(s, p)]
+            if self.invertido:  # TC das fases B e C ao contrário
+                p = [p[0], -p[1], -p[2]]
 
             f = [0.0] * FLOATS
             f[0] = 4.5
@@ -57,9 +61,12 @@ class Medidor:
             f[25:29] = fp + [sum(p) / sum(s) if sum(s) else 1.0]
             f[29] = 60.0 + ruido(0.01)
             if not self.fixo:
-                self.kwh += sum(p) * horas / 1000
+                if sum(p) >= 0:
+                    self.kwh += sum(p) * horas / 1000
+                else:
+                    self.fornecida -= sum(p) * horas / 1000
                 self.kvarh += sum(q) * horas / 1000
-            for posicao, energia in ((36, self.kwh), (38, 0.0), (40, self.kvarh), (42, 0.0)):
+            for posicao, energia in ((36, self.kwh), (38, self.fornecida), (40, self.kvarh), (42, 0.0)):
                 energia /= self.rtc * self.rtp
                 inteiro = math.floor(energia)
                 f[posicao] = inteiro
@@ -146,11 +153,13 @@ def main():
     a.add_argument("--fixo", action="store_true", help="valores constantes")
     a.add_argument("--modo", choices=("normal", "mudo", "excecao", "picado", "cai", "antigo", "mudo-tc"), default="normal",
                    help="antigo: sem registradores de TC e TP; mudo-tc: não responde a eles")
+    a.add_argument("--tc-invertido", action="store_true", help="potência negativa nas fases B e C")
     a.add_argument("--sem-programacao", action="store_true", help="TC e TP em 1/1, como de fábrica")
     args = a.parse_args()
 
     with Servidor((args.host, args.porta), Conexao) as servidor:
-        servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao)
+        servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao,
+                                   args.tc_invertido)
         servidor.modo = args.modo
         print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", flush=True)
         try:

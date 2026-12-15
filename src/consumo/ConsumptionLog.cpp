@@ -137,16 +137,16 @@ std::string quoted(const std::string& text) {
     return out + '"';
 }
 
-std::string stamp() {
-    auto text = formatDateTime(toLocal(std::chrono::system_clock::now())); // dd/mm/aaaa hh:mm:ss
-    return text.substr(6, 4) + text.substr(3, 2) + text.substr(0, 2) + "-" + text.substr(11, 2) + text.substr(14, 2) +
-           text.substr(17, 2);
-}
-
 } // namespace
 
 const char* factorSourceName(FactorSource source) {
     return source == FactorSource::Device ? "medidor" : source == FactorSource::Typed ? "digitado" : source == FactorSource::Included ? "incluso" : "cadastro";
+}
+
+FactorSource factorSourceFrom(const std::string& name) {
+    for (const auto source : {FactorSource::Device, FactorSource::Typed, FactorSource::Included})
+        if (name == factorSourceName(source)) return source;
+    return FactorSource::Registry;
 }
 
 std::string Closing::status() const {
@@ -232,23 +232,18 @@ ClosingCheck ConsumptionLog::check(const Closing& closing) const {
     return r;
 }
 
+ConsumptionLog::ConsumptionLog(std::vector<Closing> closings) : m_closings(std::move(closings)) { computeAll(m_closings); }
+
 void ConsumptionLog::put(const Closing& closing) {
-    ConsumptionLog current(m_file);
-    current.load(); // o arquivo pode ter sido editado fora do programa
-    if (const auto check = current.check(closing); !check.errors.empty()) throw std::runtime_error(check.errors.front());
-    auto closings = current.m_closings;
-    std::erase_if(closings, [&](const Closing& c) { return c.month == closing.month; });
-    closings.push_back(closing);
-    std::sort(closings.begin(), closings.end(), [](const Closing& a, const Closing& b) { return a.month < b.month; });
-    computeAll(closings);
-    write(closings);
-    load();
+    if (const auto result = check(closing); !result.errors.empty()) throw std::runtime_error(result.errors.front());
+    std::erase_if(m_closings, [&](const Closing& c) { return c.month == closing.month; });
+    m_closings.push_back(closing);
+    std::sort(m_closings.begin(), m_closings.end(), [](const Closing& a, const Closing& b) { return a.month < b.month; });
+    computeAll(m_closings);
 }
 
 void ConsumptionLog::erase(const Month& month) {
-    ConsumptionLog current(m_file);
-    current.load();
-    auto closings = current.m_closings;
+    auto closings = m_closings;
     std::erase_if(closings, [&](const Closing& c) { return c.month == month; });
     // Um reset marcado na leitura seguinte foi informado em relação à que está sendo excluída.
     for (size_t i = 0; i < closings.size(); ++i) {
@@ -262,18 +257,13 @@ void ConsumptionLog::erase(const Month& month) {
         break;
     }
     computeAll(closings);
-    write(closings);
-    load();
+    m_closings = std::move(closings);
 }
 
-void ConsumptionLog::load() {
+ConsumptionLog ConsumptionLog::fromCsv(const std::filesystem::path& file) {
     std::vector<Closing> closings;
-    if (!std::filesystem::exists(m_file)) {
-        m_closings.clear();
-        return;
-    }
-    std::ifstream in(m_file, std::ios::binary);
-    if (!in) throw std::runtime_error("não foi possível abrir " + toUtf8(m_file.filename()));
+    std::ifstream in(file, std::ios::binary);
+    if (!in) throw std::runtime_error("não foi possível abrir " + toUtf8(file.filename()));
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (text.rfind(kBom, 0) == 0) text.erase(0, 3);
     if (!isUtf8(text)) text = fromLatin1(text);
@@ -283,13 +273,12 @@ void ConsumptionLog::load() {
     const auto header = splitLine(text, at, ';');
     for (size_t i = 0; i < header.size(); ++i) columns[trimmed(header[i])] = i;
 
-    std::vector<EnergyValues> stored;
     for (int line = 2; at < text.size(); ++line) {
         const auto fields = splitLine(text, at, ';');
         if (std::all_of(fields.begin(), fields.end(), [](const auto& f) { return trimmed(f).empty(); })) continue;
 
         const auto fail = [&](const std::string& column) {
-            throw std::runtime_error(toUtf8(m_file.filename()) + ", linha " + std::to_string(line) + ": valor inválido em '" + column + "'");
+            throw std::runtime_error(toUtf8(file.filename()) + ", linha " + std::to_string(line) + ": valor inválido em '" + column + "'");
         };
         const auto value = [&](const std::string& column, bool needed) -> std::string {
             const auto it = columns.find(column);
@@ -316,38 +305,28 @@ void ConsumptionLog::load() {
         c.manual = value("origem", false) == "manual";
         c.factor = number("fator", true);
         if (!(c.factor > 0)) fail("fator");
-        const auto source = value("fator_origem", false);
-        c.factorSource = source == "medidor" ? FactorSource::Device : source == "digitado" ? FactorSource::Typed : source == "incluso" ? FactorSource::Included : FactorSource::Registry;
+        c.factorSource = factorSourceFrom(value("fator_origem", false));
         c.restarted = value("reset", false) == "sim";
         c.note = value("observacao", false);
-        EnergyValues written = kNoValues;
         for (size_t k = 0; k < kEnergies.size(); ++k) {
             const std::string prefix = kEnergies[k].column;
             c.raw[k] = number(prefix + "_leitura", k == kActiveEnergy);
-            written[k] = number(prefix + "_consumo", false);
             c.lastOld[k] = number(prefix + "_final_antes", false);
             c.firstNew[k] = number(prefix + "_inicial_depois", false);
         }
         if (!closings.empty() && c.month <= closings.back().month) fail("mes"); // repetido ou fora de ordem
         closings.push_back(std::move(c));
-        stored.push_back(written);
     }
-    computeAll(closings);
-    for (size_t i = 0; i < closings.size(); ++i)
-        for (size_t k = 0; k < kEnergies.size(); ++k) {
-            const double a = stored[i][k], b = closings[i].consumption[k];
-            if (!std::isnan(a) && !(std::fabs(a - b) <= 0.01)) closings[i].editedOutside = true;
-        }
-    m_closings = std::move(closings);
+    return ConsumptionLog(std::move(closings));
 }
 
-void ConsumptionLog::write(const std::vector<Closing>& closings) const {
+std::string ConsumptionLog::toCsv() const {
     std::string out = std::string(kBom) + "ano;mes;data_leitura;origem;situacao;dias;fator;fator_origem";
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_leitura;" + e.column + "_consumo";
     out += ";media_diaria;reset";
     for (const auto& e : kEnergies) out += std::string(";") + e.column + "_final_antes;" + e.column + "_inicial_depois";
     out += ";observacao\r\n";
-    for (const auto& c : closings) {
+    for (const auto& c : m_closings) {
         out += std::to_string(c.month.year) + ';' + std::to_string(c.month.month) + ';' + formatDateTime(c.at) + ';' +
                (c.manual ? "manual" : "modbus") + ';' + quoted(c.status()) + ';' +
                (c.months ? plainNumber(c.days, 1) : "") + ';' + plainNumber(c.factor, 9) + ';' + factorSourceName(c.factorSource);
@@ -357,33 +336,7 @@ void ConsumptionLog::write(const std::vector<Closing>& closings) const {
         for (size_t k = 0; k < kEnergies.size(); ++k) out += ';' + plainNumber(c.lastOld[k]) + ';' + plainNumber(c.firstNew[k]);
         out += ';' + quoted(c.note) + "\r\n";
     }
-
-    namespace fs = std::filesystem;
-    const std::string name = toUtf8(m_file.filename());
-    std::error_code ec;
-    fs::create_directories(m_file.parent_path(), ec);
-    if (fs::exists(m_file)) {
-        const auto copies = m_file.parent_path() / "copias";
-        fs::create_directories(copies, ec);
-        auto copy = m_file.stem();
-        copy += "-" + stamp() + ".csv";
-        fs::copy_file(m_file, copies / copy, fs::copy_options::overwrite_existing, ec);
-        if (ec) throw std::runtime_error("Não foi possível guardar a cópia de segurança de " + name + ". Nada foi alterado");
-    }
-    auto temporary = m_file;
-    temporary += ".tmp";
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        stream << out;
-        stream.flush();
-        if (!stream) throw std::runtime_error("Não foi possível gravar na pasta consumo. Nada foi alterado");
-    }
-    fs::rename(temporary, m_file, ec);
-    if (ec) {
-        std::error_code ignored;
-        fs::remove(temporary, ignored);
-        throw std::runtime_error("Não foi possível gravar " + name + ". Se ele está aberto no Excel, feche e tente de novo");
-    }
+    return out;
 }
 
 std::string fileNameFor(const std::string& meterName) {

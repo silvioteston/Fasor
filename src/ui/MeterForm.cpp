@@ -139,6 +139,10 @@ void App::drawForm() {
         if (ImGui::Combo("##tensao_lida", &kind, "Fase-neutro\0Fase-fase\0"))
             c.voltageKind = kind ? VoltageKind::PhasePhase : VoltageKind::PhaseNeutral;
         f.end("tensao_lida");
+        f.begin("Geração própria");
+        int generation = static_cast<int>(c.generation);
+        if (ImGui::Combo("##geracao", &generation, "Não há\0Solar\0Outra (gerador, bateria)\0")) c.generation = static_cast<Generation>(generation);
+        f.end("geracao", "Sem ela, potência negativa gera aviso");
         ImGui::EndTable();
     }
     if (columns) ImGui::TableNextColumn();

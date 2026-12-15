@@ -40,6 +40,7 @@ private:
         std::string note;
         std::string error;
         bool confirmErase = false;
+        std::vector<ClosingChange> changes; // versões anteriores desta leitura
         bool opening = false;
     };
 
@@ -57,10 +58,9 @@ private:
     void drawAbout();
 
     void openForm(const Meter* meter);
-    // Relê o CSV do medidor: ponteiros e referências para as leituras dele deixam de valer.
     void openClosing(const Meter& meter, const Month& month);
 
-    std::unique_ptr<MeterService> m_service; // nulo se o fasor.yaml é inválido
+    std::unique_ptr<MeterService> m_service; // nulo se o banco não abriu
     std::string m_fatal;
     std::filesystem::path m_dir;
     bool m_openAbout = false;

@@ -112,6 +112,11 @@ void App::drawDetail(const Meter& meter) {
             ImGui::PopStyleColor();
         }
     }
+    if (const auto warning = meter.polarityWarning(s); !warning.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
+        ImGui::TextWrapped("%s.", warning.c_str());
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
 
     if (ImGui::BeginTabBar("abas")) {
@@ -165,7 +170,7 @@ void App::drawRemoval(const Meter& meter) {
     ImGui::SetNextWindowSize({px(440), 0});
     if (!ImGui::BeginPopupModal("Excluir medidor", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove)) return;
     ImGui::TextWrapped("Excluir \"%s\" do cadastro?", meter.config.name.c_str());
-    mutedText("Nada muda no medidor em si, e o CSV de consumo é mantido.");
+    mutedText("Nada muda no medidor em si. O histórico de consumo fica guardado, e volta se você cadastrar de novo com o mesmo nome.");
     if (!m_removalError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, color::bad);
         ImGui::TextWrapped("%s", m_removalError.c_str());

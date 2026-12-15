@@ -6,6 +6,10 @@ __pycache__/
 *.pyc
 # Dados de uso do app: nunca versionar
 /fasor.yaml
+/fasor.db*
+/copias/
+/exportados/
+/relatorios/
 /dados/
 # Capturas de rede: contêm IPs e podem conter senhas
 /tools/capturas/

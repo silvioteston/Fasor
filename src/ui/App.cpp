@@ -76,13 +76,13 @@ void App::drawNavigation() {
 }
 
 void App::drawFatal() {
-    title("Não foi possível abrir a configuração");
+    title("Não foi possível abrir os dados");
     ImGui::Spacing();
     ImGui::PushTextWrapPos(px(640));
-    ImGui::TextWrapped("fasor.yaml: %s.", m_fatal.c_str());
+    ImGui::TextWrapped("%s.", m_fatal.c_str());
     ImGui::Spacing();
-    ImGui::TextWrapped("O arquivo foi mantido como está. Corrija-o, ou mova-o para outra pasta para começar "
-                       "com uma lista vazia, e abra o Fasor de novo.");
+    ImGui::TextWrapped("Nada foi alterado. Os dados ficam no arquivo fasor.db, ao lado do programa. Se ele estiver danificado, feche o "
+                       "Fasor, troque-o pela cópia mais recente da pasta copias, com o nome fasor.db, e abra de novo.");
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
     if (button("Fechar", ButtonKind::Primary)) m_exit = true;

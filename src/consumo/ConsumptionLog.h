@@ -25,6 +25,7 @@ inline constexpr std::array<EnergyKind, 4> kEnergies{{
     {"kvarh_cap", "capacitiva", "Energia reativa capacitiva", "kVArh"},
 }};
 inline constexpr size_t kActiveEnergy = 0;
+inline constexpr size_t kSuppliedEnergy = 1;
 inline constexpr double kNoValue = std::numeric_limits<double>::quiet_NaN();
 using EnergyValues = std::array<double, kEnergies.size()>; // NaN = não informado
 inline constexpr EnergyValues kNoValues{kNoValue, kNoValue, kNoValue, kNoValue};
@@ -32,6 +33,7 @@ inline constexpr EnergyValues kNoValues{kNoValue, kNoValue, kNoValue, kNoValue};
 // Programado no medidor, do cadastro, digitado ou já incluso no valor que o medidor informa
 enum class FactorSource { Device, Registry, Typed, Included };
 const char* factorSourceName(FactorSource source);   // "medidor", "cadastro", "digitado", "incluso"
+FactorSource factorSourceFrom(const std::string& name); // cadastro, se não reconhecer
 
 // Leitura que fecha um mês. Os registradores do medidor são acumulados e não passam pela RTC.
 struct Closing {
@@ -52,7 +54,6 @@ struct Closing {
     int months = 0;            // meses cobertos; mais de 1 quando faltou registrar algum
     bool minimum = false;      // reset sem a leitura final: o consumo real pode ser maior
     bool factorChanged = false;
-    bool editedOutside = false; // o consumo gravado no CSV não confere com as leituras
 
     double dailyAverage() const { return days > 0 ? consumption[kActiveEnergy] / days : kNoValue; }
     std::string status() const; // "Normal", "Primeira leitura", "Reset ou troca"...
@@ -67,27 +68,27 @@ struct ClosingCheck {
     bool replaces = false; // já existe leitura para o mês
 };
 
-// Histórico mensal de um medidor, guardado em um CSV próprio.
+// Leituras mensais de um medidor, com o consumo calculado a partir delas. Fica só na memória: quem
+// guarda é o Store.
 class ConsumptionLog {
 public:
-    explicit ConsumptionLog(std::filesystem::path file) : m_file(std::move(file)) {}
+    ConsumptionLog() = default;
+    explicit ConsumptionLog(std::vector<Closing> closings); // em ordem de mês
 
-    // Lança std::runtime_error, com a linha, se o arquivo não puder ser interpretado.
-    void load();
-    const std::filesystem::path& file() const { return m_file; }
+    // CSV no formato de toCsv, mesmo se regravado pelo Excel. O consumo é sempre recalculado.
+    // Lança std::runtime_error, com a linha, se não puder ser interpretado.
+    static ConsumptionLog fromCsv(const std::filesystem::path& file);
+    std::string toCsv() const;
+
     const std::vector<Closing>& closings() const { return m_closings; } // em ordem de mês
     const Closing* find(const Month& month) const;
 
     ClosingCheck check(const Closing& closing) const;
-    // Relê o arquivo, aplica a alteração, guarda uma cópia do anterior em copias/ e grava.
-    // Lançam std::runtime_error e não mudam nada se algo falhar.
+    // Lançam std::runtime_error e não mudam nada se o histórico ficaria incoerente.
     void put(const Closing& closing);
     void erase(const Month& month);
 
 private:
-    void write(const std::vector<Closing>& closings) const;
-
-    std::filesystem::path m_file;
     std::vector<Closing> m_closings;
 };
 

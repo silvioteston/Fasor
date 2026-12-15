@@ -160,7 +160,7 @@ std::string meterSheet(const Meter& m, const Closing& c, LocalTime now) {
     if (c.minimum) notice("O medidor foi zerado ou trocado sem a leitura final: o consumo mostrado é o mínimo, e o real pode ser maior.");
     if (c.months > 1) notice("Esta leitura acumula o consumo de " + std::to_string(c.months) + " meses.");
     if (c.factorChanged) notice("O fator mudou em relação à leitura anterior. O novo vale para todo o período.");
-    if (c.editedOutside) notice("O arquivo de consumo foi alterado fora do Fasor. O consumo foi recalculado a partir das leituras.");
+    if (const auto warning = m.suppliedWarning(c); !warning.empty()) notice(escaped(warning) + ".");
 
     out += "<h2>Leituras do medidor</h2>\n<table><thead><tr><th>Energia</th><th class=\"n\">Anterior" +
            (previous ? "<br>" + shortDateTime(previous->at) : std::string()) + "</th><th class=\"n\">Atual<br>" + shortDateTime(c.at) +
@@ -213,8 +213,8 @@ std::string overviewSheet(const std::vector<const Meter*>& meters, const Month& 
             campus = &m->config.campus;
             out += "<tr class=\"group\"><td colspan=\"6\">" + (campus->empty() ? "Sem campus" : escaped(*campus)) + "</td></tr>\n";
         }
-        const bool attention = !c || !m->logError.empty() || c->minimum || c->months > 1 || c->editedOutside;
-        const std::string status = !m->logError.empty() ? "Erro no CSV" : !c ? "Falta registrar" : c->editedOutside ? "CSV alterado: recalculado" : c->status();
+        const bool attention = !c || c->minimum || c->months > 1 || !m->suppliedWarning(*c).empty();
+        const std::string status = !c ? "Falta registrar" : !m->suppliedWarning(*c).empty() ? "Conferir: possível TC invertido" : c->status();
         out += "<tr><td>" + escaped(m->config.name) + (m->config.location.empty() ? "" : "<br><span class=\"muted\">" + escaped(m->config.location) + "</span>") +
                "</td><td class=\"n\">" + (previous ? reading(previous->raw[kActiveEnergy]) : "--") + "</td><td class=\"n\">" +
                (c ? reading(c->raw[kActiveEnergy]) : "--") + "</td><td class=\"n\">" + (c && c->months ? formatNumber(c->days, 0) : "--") +

@@ -38,11 +38,12 @@ void App::drawList() {
         drawReminder();
     }
 
-    for (const auto& error : m_service->mapErrors()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
-        ImGui::TextWrapped("%s", error.c_str());
-        ImGui::PopStyleColor();
-    }
+    for (const auto* list : {&m_service->mapErrors(), &m_service->notices()})
+        for (const auto& text : *list) {
+            ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
+            ImGui::TextWrapped("%s", text.c_str());
+            ImGui::PopStyleColor();
+        }
     ImGui::Spacing();
 
     if (meters.empty()) {
@@ -94,7 +95,11 @@ void App::drawList() {
             m_showConsumption = false;
         }
         ImGui::PopID();
-        if (!s.message.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.message.c_str());
+        const auto polarity = m.polarityWarning(s);
+        if (ImGui::IsItemHovered()) {
+            if (!s.message.empty()) ImGui::SetTooltip("%s", s.message.c_str());
+            else if (!polarity.empty()) ImGui::SetTooltip("%s", polarity.c_str());
+        }
         ImGui::SameLine(0, 0);
         ImGui::TextUnformatted(m.config.name.c_str());
         ImGui::TableNextColumn();
@@ -112,7 +117,9 @@ void App::drawList() {
         }
         ImGui::TableNextColumn();
         const double p = valueOf(m, s, "p_3f");
-        rightText(std::isnan(p) ? "--" : (formatNumber(p / 1000, 2) + " kW").c_str());
+        if (!polarity.empty()) ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
+        rightText(std::isnan(p) ? "--" : ((polarity.empty() ? "" : "! ") + formatNumber(p / 1000, 2) + " kW").c_str());
+        if (!polarity.empty()) ImGui::PopStyleColor();
         ImGui::TableNextColumn();
         rightText(formatNumber(valueOf(m, s, "fp_3f"), 3).c_str());
         ImGui::TableNextColumn();

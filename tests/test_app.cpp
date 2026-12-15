@@ -93,29 +93,13 @@ TEST_CASE("validação do cadastro") {
     CHECK(validate(m).count("tensao_referencia") == 1);
 }
 
-TEST_CASE("configuração gravada volta igual") {
-    TempDir dir;
-    auto mt = sample();
-    mt.name = "MT";
-    mt.system = kMediumVoltage;
-    mt.referenceV = 13800.5;
-    mt.voltageKind = VoltageKind::PhaseNeutral;
-    const std::vector<MeterConfig> meters{sample(), mt};
-    saveConfig(dir.path / "fasor.yaml", meters);
-    CHECK(loadConfig(dir.path / "fasor.yaml") == meters);
-    CHECK(!fs::exists(dir.path / "fasor.yaml.tmp"));
-    // Arquivo de uma versão anterior: o campo "rateio" não existe mais e o intervalo tem padrão.
-    dir.write("versao: 1\nmedidores: [ { nome: A, host: h, mapa: cck, modelo: X, rateio: false } ]");
-    REQUIRE(loadConfig(dir.path / "fasor.yaml").size() == 1);
-    CHECK(loadConfig(dir.path / "fasor.yaml")[0].intervalS == 10);
-    saveConfig(dir.path / "fasor.yaml", {}); // substitui um arquivo existente
-    CHECK(loadConfig(dir.path / "fasor.yaml").empty());
-}
-
-TEST_CASE("configuração ausente é vazia e inválida é recusada") {
+TEST_CASE("fasor.yaml das versões anteriores") {
     TempDir dir;
     const auto file = dir.path / "fasor.yaml";
-    CHECK(loadConfig(file).empty());
+    dir.write("versao: 1\nmedidores: [ { nome: A, host: h, mapa: cck, modelo: X, rateio: false, tensao_lida: fase-fase } ]");
+    REQUIRE(loadConfig(file).size() == 1);
+    CHECK(loadConfig(file)[0].intervalS == 10);
+    CHECK(loadConfig(file)[0].voltageKind == VoltageKind::PhasePhase);
     for (const char* bad : {"", "medidores: [", "versao: 99", "versao: 1\nmedidores: 5",
                             "versao: 1\nmedidores: [ { nome: A } ]",
                             "versao: 1\nmedidores: [ { nome: A, host: h, mapa: cck, modelo: X, porta: abc } ]",
@@ -174,10 +158,11 @@ TEST_CASE("serviço cadastra, altera, exclui e recarrega") {
 TEST_CASE("falha de gravação não altera o cadastro") {
     TempDir dir;
     MeterService service(dir.path);
-    fs::create_directory(dir.path / "fasor.yaml.tmp"); // impede criar o arquivo temporário
+    Database other(dir.path / "fasor.db");
+    const Transaction busy(other); // outro programa gravando
     std::map<std::string, std::string> errors;
     CHECK(service.save(0, sample(), errors) == 0);
-    CHECK(errors.count("geral") == 1);
+    CHECK(errors["geral"].find("em uso") != std::string::npos);
     CHECK(service.meters().empty());
 }
 
@@ -185,7 +170,7 @@ TEST_CASE("mapa ausente ou inválido não impede abrir") {
     TempDir dir;
     auto m = sample();
     m.map = "kron";
-    saveConfig(dir.path / "fasor.yaml", {m});
+    Store(dir.path).insertMeter(m);
     std::ofstream(dir.path / "mapas" / "ruim.yaml") << "medidor: [";
     MeterService service(dir.path);
     CHECK(service.maps().size() == 1);
@@ -207,7 +192,7 @@ Closing closingAt(Month month, const char* at, double active) {
 
 } // namespace
 
-TEST_CASE("histórico de consumo acompanha o nome do medidor") {
+TEST_CASE("histórico de consumo acompanha o medidor") {
     TempDir dir;
     std::map<std::string, std::string> errors;
     MeterService service(dir.path);
@@ -217,27 +202,96 @@ TEST_CASE("histórico de consumo acompanha o nome do medidor") {
     auto config = service.find(a)->config;
     config.name = "Bloco A/B";
     CHECK(service.save(a, config, errors) == a);
-    CHECK(fs::exists(dir.path / "consumo" / "Bloco A-B.csv"));
-    CHECK(service.find(a)->log.closings().size() == 1);
-
-    config.name = "BLOCO A/B"; // só maiúsculas: no Windows é o mesmo arquivo
-    CHECK(service.save(a, config, errors) == a);
     CHECK(service.find(a)->log.closings().size() == 1);
 
     auto other = sample();
-    other.name = "bloco a-b"; // nome diferente, mesmo arquivo
+    other.name = "bloco a-b"; // nome diferente, mas o mesmo nome de arquivo ao exportar
     CHECK(service.save(0, other, errors) == 0);
     CHECK(errors.count("nome") == 1);
 
-    // Histórico de um medidor excluído fica guardado e não pode ser sobrescrito por uma mudança de nome.
     CHECK(service.remove(a).empty());
     other.name = "Novo";
     const int b = service.save(0, other, errors);
-    CHECK(service.putClosing(b, closingAt({2025, 10}, "31/10/2025", 5)).empty());
-    other.name = "BLOCO A-B";
-    CHECK(service.save(b, other, errors) == 0);
-    CHECK(errors.count("nome") == 1);
-    CHECK(service.find(b)->config.name == "Novo");
+    CHECK(b != a);
+    CHECK(service.find(b)->log.closings().empty());
+    other.name = "BLOCO A/B"; // cadastrar de novo o excluído traz o histórico
+    CHECK(service.save(0, other, errors) == a);
+    CHECK(service.find(a)->log.closings().size() == 1);
+}
+
+TEST_CASE("suspeita de TC invertido pela energia fornecida") {
+    TempDir dir;
+    std::map<std::string, std::string> errors;
+    MeterService service(dir.path);
+    const int id = service.save(0, sample(), errors);
+    const auto with = [](Month month, const char* at, double in, double out) {
+        auto c = closingAt(month, at, in);
+        c.raw[1] = out;
+        return c;
+    };
+    // Como no medidor real: 1,2 kWh consumidos e 1074 fornecidos
+    CHECK(!service.find(id)->suppliedWarning(with({2025, 10}, "31/10/2025", 1.2, 1074)).empty());
+    CHECK(service.find(id)->suppliedWarning(with({2025, 10}, "31/10/2025", 1000, 5)).empty());
+    CHECK(service.putClosing(id, with({2025, 10}, "31/10/2025", 1000, 500)).empty());
+    CHECK(service.check(*service.find(id), with({2025, 11}, "30/11/2025", 1100, 500)).warnings.empty()); // só o do mês conta
+    CHECK(service.check(*service.find(id), with({2025, 11}, "30/11/2025", 1100, 550)).warnings.size() == 1);
+
+    auto config = service.find(id)->config;
+    config.generation = Generation::Solar;
+    CHECK(service.save(id, config, errors) == id);
+    CHECK(service.check(*service.find(id), with({2025, 11}, "30/11/2025", 1100, 550)).warnings.empty());
+}
+
+TEST_CASE("potência negativa persistente") {
+    const auto map = RegisterMap::load(fs::path(FASOR_MAPAS) / "cck.yaml");
+    const auto reading = [&](const char* at, double pa, double pb, double ib = 10) {
+        Reading r;
+        // O fuso não importa: toLocal tem de devolver a hora pedida.
+        const auto wanted = parseDateTime(at).value();
+        r.time = std::chrono::system_clock::time_point(std::chrono::duration_cast<std::chrono::system_clock::duration>(wanted.time_since_epoch()));
+        r.time += std::chrono::duration_cast<std::chrono::system_clock::duration>(wanted - toLocal(r.time));
+        r.rtc.value = 40;
+        r.values.assign(map.parameters.size(), 0);
+        const auto set = [&](const char* id, double v) { r.values[static_cast<size_t>(map.indexOf(id))] = v; };
+        for (const char* id : {"s_a", "s_b", "s_c"}) set(id, 1000);
+        for (const char* id : {"i_a", "i_c"}) set(id, 10);
+        set("i_b", ib);
+        set("p_a", pa);
+        set("p_b", pb);
+        set("p_c", -900);
+        return r;
+    };
+    const auto add = [&](PolarityWatch& w, const Reading& r) {
+        w.add(map, r, std::chrono::steady_clock::time_point(std::chrono::duration_cast<std::chrono::steady_clock::duration>(r.time.time_since_epoch())));
+    };
+    PolarityWatch watch(Generation::None);
+    add(watch, reading("15/12/2025 12:00:00", 900, -900));
+    add(watch, reading("15/12/2025 12:01:00", 900, -900));
+    CHECK(watch.phases().empty()); // ainda pode ser passageiro
+    add(watch, reading("15/12/2025 12:02:00", 900, -900));
+    CHECK(watch.phases() == "B e C");
+    add(watch, reading("15/12/2025 12:03:00", 900, 100)); // FP baixo demais para concluir
+    add(watch, reading("15/12/2025 12:03:30", 900, 900, 0.1)); // corrente desprezível
+    CHECK(watch.phases() == "B e C");
+    add(watch, reading("15/12/2025 12:04:00", 900, 900));
+    CHECK(watch.phases() == "C");
+
+    PolarityWatch solar(Generation::Solar), other(Generation::Other);
+    for (const char* at : {"15/12/2025 12:00:00", "15/12/2025 12:30:00", "15/12/2025 13:00:00", "15/12/2025 19:59:59"}) add(solar, reading(at, 900, -900));
+    CHECK(solar.phases().empty());
+    for (const char* at : {"15/12/2025 23:58:00", "16/12/2025 00:00:00", "16/12/2025 04:00:00"}) {
+        add(solar, reading(at, -900, -900));
+        add(other, reading(at, -900, -900));
+    }
+    CHECK(solar.phases() == "A, B e C");
+    CHECK(other.phases().empty());
+
+    PolarityWatch adjusted(Generation::None); // o relógio do computador foi atrasado em uma hora
+    const std::chrono::steady_clock::time_point start;
+    adjusted.add(map, reading("15/12/2025 12:00:00", 900, -900), start);
+    adjusted.add(map, reading("15/12/2025 11:01:00", 900, -900), start + std::chrono::minutes(1));
+    adjusted.add(map, reading("15/12/2025 11:02:00", 900, -900), start + std::chrono::minutes(2));
+    CHECK(adjusted.phases() == "B e C");
 }
 
 TEST_CASE("resumo mensal e exportação") {
@@ -279,7 +333,7 @@ TEST_CASE("resumo mensal e exportação") {
         return n;
     };
     CHECK(service.writeReport(0, {2025, 11}, file).empty());
-    CHECK(toUtf8(file.filename()) == "2025-11.html");
+    CHECK(file == dir.path / "relatorios" / "2025-11.html");
     std::string html = read(file);
     CHECK(count(html, "<section") == 3); // resumo, A e B; C não tem leitura
     CHECK(html.find("300,00 kWh") != std::string::npos);

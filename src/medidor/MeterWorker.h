@@ -1,6 +1,6 @@
 #pragma once
 
-#include "medidor/MeterReader.h"
+#include "medidor/PolarityWatch.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -22,12 +22,14 @@ struct MeterSnapshot {
     std::string message;         // motivo, quando Offline ou ModbusError
     std::optional<Reading> last; // última leitura boa, mesmo que o medidor tenha caído
     std::chrono::steady_clock::time_point lastAt;
+    std::string reversedPhases;  // "B e C": potência negativa persistente, possível TC invertido
 };
 
 // Lê um medidor em sua própria thread, no intervalo pedido, e tenta de novo quando ele cai.
 class MeterWorker {
 public:
-    MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection, std::chrono::milliseconds interval);
+    MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection, std::chrono::milliseconds interval,
+                Generation generation = Generation::None);
 
     MeterSnapshot snapshot() const;
 
@@ -44,6 +46,7 @@ private:
     void run(std::stop_token stop, std::chrono::milliseconds interval);
 
     MeterReader m_reader;
+    PolarityWatch m_polarity;
     mutable std::mutex m_mutex;
     std::condition_variable_any m_wake;
     MeterSnapshot m_snapshot;

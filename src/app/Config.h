@@ -1,5 +1,7 @@
 #pragma once
 
+#include "medidor/PolarityWatch.h"
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -9,6 +11,12 @@
 namespace fasor {
 
 enum class VoltageKind { PhaseNeutral, PhasePhase };
+
+// Nomes gravados no banco. Os "From" caem no padrão se o nome não for reconhecido.
+const char* voltageKindName(VoltageKind kind); // "fase-neutro", "fase-fase"
+VoltageKind voltageKindFrom(const std::string& name);
+const char* generationName(Generation generation); // "nao", "solar", "outra"
+Generation generationFrom(const std::string& name);
 
 // Sistemas de baixa tensão do PRODIST (Módulo 8, Anexo 8.A, tabelas 4 a 11)
 inline constexpr const char* kLowVoltageSystems[] = {
@@ -30,6 +38,7 @@ struct MeterConfig {
     std::string system = kLowVoltageSystems[0];
     double referenceV = 13800.0; // fase-fase, só em média tensão
     VoltageKind voltageKind = VoltageKind::PhaseNeutral;
+    Generation generation = Generation::None;
     int intervalS = 10; // 1 s a 1 h
 
     bool operator==(const MeterConfig&) const = default;
@@ -40,17 +49,14 @@ std::string trimmed(const std::string& text);
 // Aceita "40", "1,5" e "200/5". Vazio se não for uma relação positiva.
 std::optional<double> parseRatio(const std::string& text);
 
-// Erros por campo (chaves do fasor.yaml). Vazio quando o cadastro é válido.
+// Erros por campo (nomes das colunas no banco). Vazio quando o cadastro é válido.
 // A unicidade do nome é verificada por quem conhece os outros medidores.
 std::map<std::string, std::string> validate(const MeterConfig& meter);
 
 // Nomes que diferem só por maiúsculas ou espaços nas pontas são iguais: viram o mesmo arquivo no Windows.
 bool sameName(const std::string& a, const std::string& b);
 
-// Arquivo inexistente resulta em lista vazia. Arquivo inválido lança std::runtime_error.
+// Lê o fasor.yaml das versões até a 0.3, para importar. Arquivo inválido lança std::runtime_error.
 std::vector<MeterConfig> loadConfig(const std::filesystem::path& file);
-
-// Grava em arquivo temporário e renomeia, para uma queda de energia não corromper o atual.
-void saveConfig(const std::filesystem::path& file, const std::vector<MeterConfig>& meters);
 
 } // namespace fasor

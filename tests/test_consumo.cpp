@@ -18,17 +18,7 @@ struct Folder {
     Folder() { fs::create_directories(path); }
     ~Folder() { std::error_code ec; fs::remove_all(path, ec); }
     fs::path csv() const { return path / u8"Subestação.csv"; }
-    std::string read() const {
-        std::ifstream in(csv(), std::ios::binary);
-        return {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()};
-    }
     void write(const std::string& text) const { std::ofstream(csv(), std::ios::binary) << text; }
-    int copies() const {
-        int n = 0;
-        std::error_code ec;
-        for ([[maybe_unused]] const auto& f : fs::directory_iterator(path / "copias", ec)) ++n;
-        return n;
-    }
 };
 
 Closing reading(Month month, const std::string& at, double active, double factor = 1) {
@@ -84,9 +74,7 @@ TEST_CASE("nome de arquivo") {
 }
 
 TEST_CASE("consumo é a diferença multiplicada pelo fator") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
-    log.load();
+    ConsumptionLog log;
     CHECK(log.closings().empty());
     log.put(reading({2025, 10}, "31/10/2025 18:00:00", 1000, 40));
     log.put(reading({2025, 11}, "30/11/2025 18:00:00", 1100.5, 40));
@@ -102,12 +90,10 @@ TEST_CASE("consumo é a diferença multiplicada pelo fator") {
     CHECK(second.days == 30);
     CHECK(second.dailyAverage() == doctest::Approx(134));
     CHECK(second.status() == "Normal");
-    CHECK(!second.editedOutside);
 }
 
 TEST_CASE("leitura menor exige informar reset ou troca") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     log.put(reading({2025, 10}, "31/10/2025", 1000, 2));
     auto c = reading({2025, 11}, "30/11/2025", 50, 2);
     auto check = log.check(c);
@@ -145,8 +131,7 @@ TEST_CASE("leitura menor exige informar reset ou troca") {
 }
 
 TEST_CASE("troca por medidor com leitura maior também é aceita") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     log.put(reading({2025, 10}, "31/10/2025", 1000));
     auto c = reading({2025, 11}, "30/11/2025", 5030);
     c.restarted = true;
@@ -159,8 +144,7 @@ TEST_CASE("troca por medidor com leitura maior também é aceita") {
 }
 
 TEST_CASE("mês pulado, fator alterado e consumo fora do padrão geram avisos") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     log.put(reading({2025, 6}, "30/06/2025", 1000));
     log.put(reading({2025, 7}, "31/07/2025", 1310));
     log.put(reading({2025, 8}, "31/08/2025", 1620));
@@ -175,8 +159,7 @@ TEST_CASE("mês pulado, fator alterado e consumo fora do padrão geram avisos") 
 }
 
 TEST_CASE("datas incoerentes são recusadas") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     log.put(reading({2025, 8}, "01/09/2025 08:00", 1000));
     CHECK(mentions(log.check(reading({2025, 9}, "01/09/2025 07:00", 1100)).errors, "posterior"));
     CHECK(mentions(log.check(reading({2025, 9}, "01/12/2025", 1100)).errors, "mês de referência"));
@@ -186,9 +169,8 @@ TEST_CASE("datas incoerentes são recusadas") {
     CHECK(mentions(log.check(empty).errors, "Informe a leitura"));
 }
 
-TEST_CASE("inserir, substituir e excluir recalculam o mês seguinte e guardam cópia") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+TEST_CASE("inserir, substituir e excluir recalculam o mês seguinte") {
+    ConsumptionLog log;
     log.put(reading({2025, 8}, "31/08/2025", 1000));
     log.put(reading({2025, 10}, "31/10/2025", 1300));
     CHECK(log.closings()[1].months == 2);
@@ -207,12 +189,10 @@ TEST_CASE("inserir, substituir e excluir recalculam o mês seguinte e guardam c�
     CHECK(log.find({2025, 10})->consumption[0] == 300);
     log.erase({2025, 8});
     CHECK(log.closings()[0].status() == "Primeira leitura");
-    CHECK(dir.copies() >= 1);
 }
 
 TEST_CASE("excluir a leitura antes de um reset é recusado se a conta não fechar") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     log.put(reading({2025, 8}, "31/08/2025", 1000));
     auto c = reading({2025, 9}, "30/09/2025", 10);
     c.restarted = true;
@@ -222,19 +202,19 @@ TEST_CASE("excluir a leitura antes de um reset é recusado se a conta não fecha
     CHECK(log.closings().size() == 3);
 }
 
-TEST_CASE("arquivo: formato, observação e reabertura") {
+TEST_CASE("CSV: formato, observação e releitura") {
     Folder dir;
-    ConsumptionLog log(dir.csv());
+    ConsumptionLog log;
     auto c = reading({2025, 10}, "31/10/2025 18:00:00", 7085.65791, 40);
     c.note = "Lido por João; \"visor\" ok\nfim";
     c.manual = true;
     c.factorSource = FactorSource::Device;
     log.put(c);
-    const auto text = dir.read();
+    const auto text = log.toCsv();
     CHECK(text.rfind("\xEF\xBB\xBF" "ano;mes;data_leitura;", 0) == 0);
     CHECK(text.find("2025;10;31/10/2025 18:00:00;manual;Primeira leitura;;40;medidor;7085,65791;") != std::string::npos);
-    ConsumptionLog again(dir.csv());
-    again.load();
+    dir.write(text);
+    const auto again = ConsumptionLog::fromCsv(dir.csv());
     REQUIRE(again.closings().size() == 1);
     CHECK(again.closings()[0].raw[0] == 7085.65791);
     CHECK(again.closings()[0].manual);
@@ -242,61 +222,26 @@ TEST_CASE("arquivo: formato, observação e reabertura") {
     CHECK(again.closings()[0].note == "Lido por João; \"visor\" ok fim");
 }
 
-TEST_CASE("arquivo salvo pelo Excel") {
+TEST_CASE("CSV salvo pelo Excel") {
     Folder dir;
     // Sem BOM, em Windows-1252, sem segundos, com milhar e colunas em outra ordem
     dir.write("mes;ano;data_leitura;fator;ativa_leitura;ativa_consumo;observacao\r\n"
               "10;2025;31/10/2025 18:00;1;1.000,5;;Dep\xF3sito\r\n"
               "11;2025;30/11/2025 18:00;1;1100,5;100;\r\n"
               "12;2025;31/12/2025 18:00;1;1200,5;999;\r\n;;;;;;\r\n");
-    ConsumptionLog log(dir.csv());
-    log.load();
+    const auto log = ConsumptionLog::fromCsv(dir.csv());
     REQUIRE(log.closings().size() == 3);
     CHECK(log.closings()[0].raw[0] == 1000.5);
     CHECK(log.closings()[0].note == "Depósito");
-    CHECK(!log.closings()[1].editedOutside);
-    CHECK(log.closings()[2].editedOutside); // 999 não confere com as leituras
-    CHECK(log.closings()[2].consumption[0] == 100);
+    CHECK(log.closings()[2].consumption[0] == 100); // recalculado: o 999 não confere com as leituras
 }
 
-TEST_CASE("arquivo inválido é recusado e preservado") {
+TEST_CASE("CSV inválido é recusado") {
     Folder dir;
     const std::string header = "ano;mes;data_leitura;fator;ativa_leitura\n";
     for (const std::string bad : {"2025;13;31/10/2025;1;5\n", "2025;10;nov/25;1;5\n", "2025;10;31/10/2025;0;5\n", "2025;10;31/10/2025;1;\n",
                                   "2025;10;31/10/2025;1;7.085\n", "2025;10;31/10/2025;1;5\n2025;10;31/10/2025;1;5\n"}) {
         dir.write(header + bad);
-        ConsumptionLog log(dir.csv());
-        CHECK_THROWS_AS_MESSAGE(log.load(), std::runtime_error, bad);
-        CHECK_THROWS_AS(log.put(reading({2025, 11}, "30/11/2025", 10)), std::runtime_error);
-        CHECK(dir.read() == header + bad);
+        CHECK_THROWS_AS_MESSAGE(ConsumptionLog::fromCsv(dir.csv()), std::runtime_error, bad);
     }
 }
-
-TEST_CASE("falha ao gravar não perde o histórico") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
-    log.put(reading({2025, 10}, "31/10/2025", 1000));
-    const auto before = dir.read();
-    auto temporary = dir.csv();
-    temporary += ".tmp";
-    fs::create_directory(temporary);
-    CHECK_THROWS_AS(log.put(reading({2025, 11}, "30/11/2025", 1100)), std::runtime_error);
-    CHECK(log.closings().size() == 1);
-    CHECK(dir.read() == before);
-}
-
-#ifdef _WIN32
-TEST_CASE("CSV aberto em outro programa não é corrompido") {
-    Folder dir;
-    ConsumptionLog log(dir.csv());
-    log.put(reading({2025, 10}, "31/10/2025", 1000));
-    const auto before = dir.read();
-    {
-        std::ifstream other(dir.csv()); // o Windows impede a substituição enquanto estiver aberto, como no Excel
-        CHECK_THROWS_WITH_AS(log.put(reading({2025, 11}, "30/11/2025", 1100)), doctest::Contains("Excel"), std::runtime_error);
-    }
-    CHECK(dir.read() == before);
-    log.put(reading({2025, 11}, "30/11/2025", 1100));
-    CHECK(log.closings().size() == 2);
-}
-#endif

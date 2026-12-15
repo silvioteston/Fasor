@@ -63,6 +63,14 @@ MeterConfig readMeter(const YAML::Node& node) {
 
 } // namespace
 
+const char* voltageKindName(VoltageKind kind) { return kind == VoltageKind::PhasePhase ? "fase-fase" : "fase-neutro"; }
+VoltageKind voltageKindFrom(const std::string& name) { return name == "fase-fase" ? VoltageKind::PhasePhase : VoltageKind::PhaseNeutral; }
+
+const char* generationName(Generation g) { return g == Generation::Solar ? "solar" : g == Generation::Other ? "outra" : "nao"; }
+Generation generationFrom(const std::string& name) {
+    return name == "solar" ? Generation::Solar : name == "outra" ? Generation::Other : Generation::None;
+}
+
 std::string trimmed(const std::string& text) {
     const char* blanks = " \t\r\n";
     const auto begin = text.find_first_not_of(blanks);
@@ -119,7 +127,6 @@ bool sameName(const std::string& a, const std::string& b) {
 }
 
 std::vector<MeterConfig> loadConfig(const std::filesystem::path& file) {
-    if (!std::filesystem::exists(file)) return {};
     std::ifstream in(file, std::ios::binary);
     if (!in) throw std::runtime_error("não foi possível abrir o arquivo");
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -145,49 +152,6 @@ std::vector<MeterConfig> loadConfig(const std::filesystem::path& file) {
         meters.push_back(std::move(meter));
     }
     return meters;
-}
-
-void saveConfig(const std::filesystem::path& file, const std::vector<MeterConfig>& meters) {
-    YAML::Emitter out;
-    const auto text = [&](const char* key, const std::string& value) {
-        out << YAML::Key << key << YAML::Value << YAML::DoubleQuoted << value;
-    };
-    const auto number = [&](const char* key, auto value) { out << YAML::Key << key << YAML::Value << value; };
-
-    out << YAML::BeginMap;
-    number("versao", kVersion);
-    out << YAML::Key << "medidores" << YAML::Value << YAML::BeginSeq;
-    for (const auto& m : meters) {
-        out << YAML::BeginMap;
-        text("nome", m.name);
-        text("campus", m.campus);
-        text("local", m.location);
-        text("mapa", m.map);
-        text("modelo", m.model);
-        text("host", m.host);
-        number("porta", m.port);
-        number("unit", m.unit);
-        text("rtc", m.rtc);
-        text("rtp", m.rtp);
-        text("sistema", m.system);
-        if (m.system == kMediumVoltage) number("tensao_referencia", m.referenceV);
-        text("tensao_lida", m.voltageKind == VoltageKind::PhasePhase ? "fase-fase" : "fase-neutro");
-        number("intervalo_s", m.intervalS);
-        out << YAML::EndMap;
-    }
-    out << YAML::EndSeq << YAML::EndMap;
-
-    auto temporary = file;
-    temporary += ".tmp";
-    {
-        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
-        stream << "# Configuração do Fasor. Feche o programa antes de editar à mão.\n" << out.c_str() << '\n';
-        stream.flush();
-        if (!stream) throw std::runtime_error("não foi possível gravar na pasta do programa");
-    }
-    std::error_code ec;
-    std::filesystem::rename(temporary, file, ec);
-    if (ec) throw std::runtime_error("não foi possível substituir o arquivo de configuração");
 }
 
 } // namespace fasor

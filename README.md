@@ -7,8 +7,16 @@ registrar o consumo mensal. Alertas do PRODIST, datalog e gráficos ao vivo vêm
 
 ## Usar
 
-Abra o `fasor.exe` (no Linux, `fasor`) e clique em **Novo medidor**. O cadastro fica no `fasor.yaml`, ao lado do
-executável, junto com a pasta `mapas`. Para levar tudo a outro computador, copie a pasta inteira.
+Abra o `fasor.exe` (no Linux, `fasor`) e clique em **Novo medidor**. Os cadastros e as leituras
+ficam no `fasor.db`, ao lado do executável, junto com a pasta `mapas`. Para levar tudo a outro computador, feche o Fasor
+e copie a pasta inteira.
+
+Use a pasta em um disco local: em pasta de rede ou sincronizada (OneDrive), o banco de dados aberto pode se corromper. A
+pasta `copias` recebe uma cópia do banco por dia de uso e guarda as dez últimas. Para restaurar uma, feche o Fasor e
+ponha-a no lugar do `fasor.db`, com esse nome.
+
+Quem usava a versão 0.3 não precisa fazer nada: na primeira abertura, o Fasor importa o `fasor.yaml` e os CSVs da pasta
+`consumo`, sem alterá-los. Depois disso, eles não são mais usados.
 
 O Fasor só lê: nunca grava no medidor. Requer OpenGL 3.0.
 
@@ -17,6 +25,9 @@ caso o app avisa.
 
 O intervalo entre leituras vai de 1 segundo a 1 hora, e o padrão é 10 segundos. Com um medidor aberto em detalhe, ou
 no fechamento mensal, o Fasor lê no mínimo a cada 30 segundos.
+
+Se uma fase fica com potência negativa por mais de dois minutos, o Fasor avisa que o TC pode estar invertido. Se a
+instalação tem geração, informe no cadastro: com solar, o aviso só vale à noite; com gerador ou bateria, não há aviso.
 
 ### Medidores
 
@@ -37,11 +48,11 @@ Antes de usar o consumo de um modelo não testado, compare as tensões, as corre
 2. Quem não respondeu, ou teve algo fora do normal, fica listado. Clique no medidor para conferir ou digitar a leitura.
 3. **Relatório** abre no navegador um resumo do mês e uma folha A4 por medidor, com as leituras, o consumo, o gráfico
    dos últimos 12 meses e a versão do Fasor. Dali dá para imprimir ou salvar em PDF. Na aba **Consumo** do medidor, cada
-   mês tem o seu. Os arquivos ficam em `consumo/relatorios`.
-4. **Exportar CSV** grava o mês com todos os medidores.
+   mês tem o seu. Os arquivos ficam na pasta `relatorios`.
+4. **Exportar CSV** grava o mês com todos os medidores, na pasta `exportados`. Na aba **Consumo**, grava todos os meses
+   daquele medidor. O arquivo abre no Excel.
 
-O histórico de cada medidor fica em `consumo/<medidor>.csv` e abre no Excel. Antes de cada alteração, o Fasor guarda
-uma cópia em `consumo/copias`. Feche o arquivo no Excel antes de registrar.
+Ao corrigir ou excluir uma leitura, a anterior fica guardada e aparece quando você abre a leitura daquele mês.
 
 Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
 fica exato; sem ela, é o mínimo.

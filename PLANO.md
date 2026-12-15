@@ -8,16 +8,12 @@ O uso principal é registrar o consumo mensal de cada medidor. Não há rateio e
 ```
 fasor/
 ├── fasor.exe         (no Linux: fasor)
-├── fasor.yaml        medidores cadastrados e preferências
+├── fasor.db          cadastros, leituras mensais e suas correções, sessões do datalog (SQLite)
 ├── mapas/
 │   └── *.yaml        um mapa de registradores por marca/modelo
-├── consumo/
-│   ├── <medidor>.csv          consumo mensal, um arquivo por medidor
-│   ├── copias/                cópia automática antes de cada alteração
-│   ├── fechamentos/2026-11.csv   todos os medidores de um mês, quando exportado
-│   └── relatorios/2026-11.html   relatório para imprimir
-└── dados/
-    └── <medidor>/2026-12-15.csv
+├── copias/           uma cópia do banco por dia de uso, as dez últimas
+├── exportados/       CSVs, quando o usuário exporta
+└── relatorios/       relatórios em HTML, para imprimir
 ```
 
 ## Decisões
@@ -27,6 +23,7 @@ fasor/
 - **Modelos:** CCK7550 e CCK7200, com o mesmo mapa. Kron e Embrasul têm mapas feitos pelos manuais, ainda sem
   teste em medidor real.
 - **Mapa em YAML, tela montada a partir dele.** Um modelo novo com tipos já suportados não exige recompilar.
+- **Um banco SQLite, em vez de CSVs espalhados.** O CSV fica só como exportação. Os mapas continuam em YAML.
 - **Windows e Linux, com o mesmo código.** Windows é o uso principal (mais de 90%); as etapas são testadas nos dois.
 - **C++20, Dear ImGui e ImPlot, sobre GLFW e OpenGL.** Executável único; no Windows, com runtime estático.
 
@@ -46,14 +43,15 @@ fasor/
 - **Gráficos:** independentes por medidor, ao vivo ou a partir do datalog, com as faixas do PRODIST ao fundo.
 
 ### Consumo mensal
-- Um CSV por medidor, com uma linha por mês: leitura do medidor, consumo calculado, dias, fator e situação, para
+- Uma leitura por medidor e mês: leitura do medidor, consumo calculado, dias, fator e situação, para
   energia ativa consumida e fornecida e reativa indutiva e capacitiva.
 - Consumo = (leitura atual - anterior) x RTC x RTP. A leitura é guardada como está no medidor, sem o fator, e é dela
   que tudo é recalculado: corrigir um mês acerta o seguinte.
 - Leitura menor que a anterior não é aceita sem informar reset ou troca. Nesse caso:
   consumo = (final antes - anterior) + (atual - inicial depois). Sem a final, o consumo é marcado como mínimo.
 - Avisos: meses acumulados, fator alterado, consumo zero ou muito fora da média diária dos meses anteriores.
-- A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída.
+- A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída. A versão anterior fica guardada.
+- Suspeita de TC invertido: fase com potência negativa persistente, ou energia fornecida sem geração no cadastro.
 - Mês de referência: até o dia 15, sugere o mês anterior; depois, o corrente. O usuário pode mudar.
 - Gráfico por mês, com o ano anterior ao lado.
 - Fechamento mensal: todos os medidores, com registro em lote e exportação. O que gera aviso fica fora do lote,
@@ -61,10 +59,22 @@ fasor/
 - Relatório mensal em HTML, aberto no navegador para imprimir ou salvar em PDF: resumo e uma folha A4 por medidor.
 
 ### Datalog
-- Liga e desliga por medidor, com intervalo próprio (padrão: 10 s).
-- Um CSV por dia e por medidor, com `;` e vírgula decimal (Excel em português).
-- Média do intervalo, mínima e máxima das tensões e último valor das energias.
-- Só grava com o app aberto. Com datalog ativo, o app impede o computador de suspender.
+O uso é analisar uma instalação por algum tempo, e não monitorar tudo o tempo todo.
+
+- **Sessão:** nome, medidores, janela, intervalo de leitura e duração (até parar, ou um tempo definido).
+- **Grava só resumos por janela**, de 1 min a 1 h, alinhadas ao relógio: média, mínima, máxima, desvio padrão e
+  quantidade de amostras. A leitura vai de 1 s até o tamanho da janela, caso em que o resumo tem uma amostra só.
+- Combinações sugeridas: janela de 1 min com leitura de 1 s (60 amostras); de 10 min ou 1 h, com leitura de 10 s.
+- O resumo maior sai dos menores, sem perda: de janelas de 1 min dá para ver 10 min, 1 h ou 1 dia.
+- Energia não tem média: guarda o valor inicial e o final. O fator de potência médio sai das potências.
+- Janela sem leitura é um vazio no gráfico, sem ligar os pontos.
+- O gráfico mostra a média como linha, a faixa de ± 1 desvio padrão e a faixa da mínima à máxima.
+- Só grava com o app aberto. Com uma sessão ativa, o app impede o computador de suspender.
+- O Fasor vê o valor de cada leitura: um afundamento entre duas leituras não aparece nem na mínima.
+
+### Memória de massa (CCK)
+- Pelo protocolo próprio, porta 5003, só leitura: 35 dias, de 5 em 5 minutos (`tools/cck_protocolo.py`).
+- Calcula a leitura da virada do mês, com aviso se houver intervalos zerados, e alimenta os gráficos.
 
 ### Alertas de tensão (PRODIST Módulo 8, Anexo 8.A)
 - Cada fase é classificada como adequada, precária ou crítica, com aviso visual, som opcional e histórico em arquivo.
@@ -91,10 +101,12 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 1. Leitura do CCK, simulador de medidor e testes
 2. Cadastro, lista e detalhe
 3. Consumo mensal
-4. Alertas PRODIST
-5. Datalog
-6. Gráficos ao vivo e do datalog
-7. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
+4. Banco de dados e aviso de TC invertido
+5. Memória de massa dos CCK
+6. Datalog
+7. Gráficos do datalog, da memória de massa e ao vivo
+8. Alertas PRODIST
+9. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
 
 ## Depois da versão 1
 

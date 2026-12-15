@@ -8,8 +8,8 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 MeterWorker::MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection,
-                         std::chrono::milliseconds interval)
-    : m_reader(std::move(map), std::move(connection)),
+                         std::chrono::milliseconds interval, Generation generation)
+    : m_reader(std::move(map), std::move(connection)), m_polarity(generation),
       m_thread([this, interval](std::stop_token stop) { run(stop, interval); }) {}
 
 MeterSnapshot MeterWorker::snapshot() const {
@@ -40,7 +40,8 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
         std::unique_lock lock(m_mutex);
         if (status == ModbusStatus::Ok) {
             failures = 0;
-            m_snapshot = {MeterState::Online, {}, std::move(reading), now};
+            m_polarity.add(m_reader.map(), reading, now);
+            m_snapshot = {MeterState::Online, {}, std::move(reading), now, m_polarity.phases()};
             next = std::max(next + interval, now);
         } else if (status == ModbusStatus::Exception) {
             failures = 0;

@@ -80,7 +80,7 @@ void App::drawMonthly() {
         m_monthlyFailed = !m_monthlyMessage.empty();
         if (!m_monthlyFailed) {
             openWithSystem(file);
-            m_monthlyMessage = "Aberto no navegador e gravado em consumo/relatorios/" + toUtf8(file.filename()) + ".";
+            m_monthlyMessage = "Aberto no navegador e gravado em relatorios/" + toUtf8(file.filename()) + ".";
         }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Resumo e uma folha por medidor, para imprimir ou salvar em PDF");
@@ -89,10 +89,10 @@ void App::drawMonthly() {
         std::filesystem::path file;
         m_monthlyMessage = m_service->exportMonth(m_month, file);
         m_monthlyFailed = !m_monthlyMessage.empty();
-        if (!m_monthlyFailed) m_monthlyMessage = "Gravado em consumo/fechamentos/" + toUtf8(file.filename()) + ".";
+        if (!m_monthlyFailed) m_monthlyMessage = "Gravado em exportados/" + toUtf8(file.filename()) + ".";
     }
     ImGui::SameLine();
-    if (button("Abrir pasta")) openFolder(m_service->consumptionDir());
+    if (button("Abrir pasta")) openFolder(m_service->exportDir());
 
     if (!m_monthlyMessage.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, m_monthlyFailed ? color::warning : color::good);
@@ -145,12 +145,7 @@ void App::drawMonthly() {
         ImGui::TableNextColumn();
         ImGui::PushID(m.id);
         if (ImGui::Selectable("##linha", false, ImGuiSelectableFlags_SpanAllColumns)) {
-            if (m.logError.empty()) {
-                clicked = &m;
-            } else { // a aba Consumo explica o problema do arquivo
-                m_selected = m.id;
-                m_showConsumption = true;
-            }
+            clicked = &m;
         }
         ImGui::PopID();
         ImGui::SameLine(0, 0);
@@ -167,8 +162,8 @@ void App::drawMonthly() {
         const double consumption = c ? c->consumption[kActiveEnergy] : kNoValue;
         rightText(std::isnan(consumption) ? "--" : (formatNumber(consumption, 2) + " kWh").c_str());
         ImGui::TableNextColumn();
-        const bool attention = !c || !m.logError.empty() || c->minimum || c->months > 1 || c->editedOutside;
-        const std::string status = !m.logError.empty() ? "Erro no CSV" : !c ? "Falta registrar" : c->editedOutside ? "CSV alterado: recalculado" : c->status();
+        const bool attention = !c || c->minimum || c->months > 1 || !m.suppliedWarning(*c).empty();
+        const std::string status = !c ? "Falta registrar" : !m.suppliedWarning(*c).empty() ? "Possível TC invertido" : c->status();
         ImGui::PushStyleColor(ImGuiCol_Text, attention ? color::warning : color::muted);
         ImGui::TextUnformatted(status.c_str());
         ImGui::PopStyleColor();

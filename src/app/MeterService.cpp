@@ -1,5 +1,6 @@
 #include "app/MeterService.h"
 
+#include "app/Format.h"
 #include "app/Paths.h"
 #include "app/Report.h"
 
@@ -54,15 +55,30 @@ FactorSource Meter::factorSource(const Reading& reading) const {
     return reading.rtc.fromDevice() && ratioWarning(reading.rtc, reading.rtp).empty() ? FactorSource::Device : FactorSource::Registry;
 }
 
-MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)) {
+std::string Meter::polarityWarning(const MeterSnapshot& s) const {
+    if (s.reversedPhases.empty()) return {};
+    return (s.reversedPhases.size() == 1 ? "Potência negativa na fase " : "Potência negativa nas fases ") + s.reversedPhases + ": possível TC invertido, ou geração não informada no cadastro";
+}
+
+std::string Meter::suppliedWarning(const Closing& c) const {
+    if (config.generation != Generation::None) return {};
+    // Na primeira leitura ainda não há consumo: valem os acumulados.
+    const auto& energy = c.months ? c.consumption : c.raw;
+    const double in = std::isnan(energy[kActiveEnergy]) ? 0 : energy[kActiveEnergy], out = energy[kSuppliedEnergy];
+    if (!(out > 0.01 * (in + out))) return {};
+    return "O medidor contou " + formatNumber(c.months ? out : out * c.factor, 2) + " kWh como energia fornecida, e o cadastro diz que não há "
+           "geração. Com TC invertido, o consumo fica menor que o real";
+}
+
+MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)), m_store(m_dir) {
     loadMaps();
-    for (auto& config : loadConfig(m_dir / "fasor.yaml")) {
+    for (auto& stored : m_store.meters()) {
         Meter meter;
-        meter.id = m_nextId++;
-        meter.config = std::move(config);
+        meter.id = stored.id;
+        meter.config = std::move(stored.config);
+        meter.log = std::move(stored.log);
         start(meter);
         m_meters.push_back(std::move(meter));
-        reloadLog(m_meters.back().id);
     }
     sort();
 }
@@ -100,7 +116,7 @@ void MeterService::start(Meter& meter) {
     connection.timeoutMs = meter.map->timeoutMs;
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
-    meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS));
+    meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation);
 }
 
 void MeterService::retire(Meter& meter) {
@@ -125,53 +141,25 @@ const Meter* MeterService::find(int id) const {
 
 Meter* MeterService::mutableFind(int id) { return const_cast<Meter*>(std::as_const(*this).find(id)); }
 
-std::filesystem::path MeterService::logFile(const std::string& meterName) const {
-    return consumptionDir() / fromUtf8(fileNameFor(meterName) + ".csv");
-}
-
 int MeterService::save(int id, MeterConfig config, std::map<std::string, std::string>& errors) {
     for (auto* text : {&config.name, &config.campus, &config.location, &config.host, &config.rtc, &config.rtp})
         *text = trimmed(*text);
     errors = validate(config);
     for (const auto& m : m_meters)
         if (m.id != id && sameName(fileNameFor(m.config.name), fileNameFor(config.name)))
-            errors["nome"] = "Já existe um medidor com esse nome"; // dividiriam o mesmo CSV
+            errors["nome"] = "Já existe um medidor com esse nome"; // dividiriam os arquivos exportados
     if (!errors.empty()) return 0;
 
-    std::vector<MeterConfig> all;
-    for (const auto& m : m_meters) all.push_back(m.id == id ? config : m.config);
-    if (id == 0) all.push_back(config);
-
-    // O histórico de consumo acompanha a mudança de nome do medidor.
-    namespace fs = std::filesystem;
     const auto it = std::find_if(m_meters.begin(), m_meters.end(), [&](const Meter& m) { return m.id == id; });
-    const fs::path newLog = logFile(config.name);
-    const fs::path oldLog = it == m_meters.end() ? newLog : logFile(it->config.name);
-    const bool moveLog = oldLog != newLog && fs::exists(oldLog);
-    if (moveLog) {
-        std::error_code ec;
-        const bool sameFile = fs::exists(newLog) && fs::equivalent(oldLog, newLog, ec); // só mudou maiúscula
-        if (fs::exists(newLog) && !sameFile) {
-            errors["nome"] = "Já há um histórico de consumo com esse nome na pasta consumo";
-            return 0;
-        }
-        fs::rename(oldLog, newLog, ec);
-        if (ec) {
-            errors["geral"] = "Não foi possível renomear o CSV de consumo. Feche-o no Excel e tente de novo";
-            return 0;
-        }
-    }
+    Meter updated;
     try {
-        saveConfig(m_dir / "fasor.yaml", all);
+        if (id) m_store.updateMeter(id, config);
+        updated.id = id ? id : m_store.insertMeter(config);
+        updated.log = m_store.log(updated.id);
     } catch (const std::exception& e) {
-        std::error_code ignored;
-        if (moveLog) fs::rename(newLog, oldLog, ignored);
-        errors["geral"] = std::string("Não foi possível salvar: ") + e.what();
+        errors["geral"] = e.what();
         return 0;
     }
-
-    Meter updated;
-    updated.id = id ? id : m_nextId++;
     updated.config = std::move(config);
     start(updated);
     const int savedId = updated.id;
@@ -182,41 +170,25 @@ int MeterService::save(int id, MeterConfig config, std::map<std::string, std::st
         *it = std::move(updated);
     }
     sort();
-    reloadLog(savedId);
     return savedId;
 }
 
 std::string MeterService::remove(int id) {
-    std::vector<MeterConfig> all;
-    for (const auto& m : m_meters) if (m.id != id) all.push_back(m.config);
     try {
-        saveConfig(m_dir / "fasor.yaml", all);
+        m_store.removeMeter(id);
     } catch (const std::exception& e) {
-        return std::string("Não foi possível excluir: ") + e.what();
+        return e.what();
     }
     for (auto& m : m_meters) if (m.id == id) retire(m);
     std::erase_if(m_meters, [&](const Meter& m) { return m.id == id; });
     return {};
 }
 
-void MeterService::reloadLog(int id) {
-    Meter* meter = mutableFind(id);
-    if (!meter) return;
-    meter->log = ConsumptionLog(logFile(meter->config.name));
-    meter->logError.clear();
-    try {
-        meter->log.load();
-    } catch (const std::exception& e) {
-        meter->logError = e.what();
-    }
-}
-
 std::string MeterService::putClosing(int id, const Closing& closing) {
     Meter* meter = mutableFind(id);
     if (!meter) return "Medidor não encontrado";
     try {
-        meter->log.put(closing);
-        meter->logError.clear();
+        meter->log = m_store.putClosing(id, closing);
         return {};
     } catch (const std::exception& e) {
         return e.what();
@@ -227,11 +199,21 @@ std::string MeterService::eraseClosing(int id, const Month& month) {
     Meter* meter = mutableFind(id);
     if (!meter) return "Medidor não encontrado";
     try {
-        meter->log.erase(month);
+        meter->log = m_store.eraseClosing(id, month);
         return {};
     } catch (const std::exception& e) {
         return e.what();
     }
+}
+
+std::vector<ClosingChange> MeterService::closingChanges(int id, const Month& month) { return m_store.closingChanges(id, month); }
+
+ClosingCheck MeterService::check(const Meter& meter, const Closing& closing) const {
+    auto result = meter.log.check(closing);
+    if (auto warning = meter.suppliedWarning(result.computed); !warning.empty()) result.warnings.push_back(std::move(warning));
+    if (!closing.manual)
+        if (auto warning = meter.polarityWarning(meter.snapshot()); !warning.empty()) result.warnings.push_back(std::move(warning));
+    return result;
 }
 
 MonthlySummary MeterService::summary(const Month& month) const {
@@ -250,18 +232,13 @@ MonthlySummary MeterService::summary(const Month& month) const {
 BatchResult MeterService::registerAll(const Month& month) {
     BatchResult result;
     for (auto& m : m_meters) {
-        reloadLog(m.id);
         if (m.log.find(month)) continue;
-        if (!m.logError.empty()) {
-            result.review.push_back(m.config.name + ": " + m.logError);
-            continue;
-        }
         const auto closing = m.liveClosing(month);
         if (!closing) {
             result.offline.push_back(m.config.name);
             continue;
         }
-        const auto check = m.log.check(*closing);
+        const auto check = this->check(m, *closing);
         std::string problem = !check.errors.empty() ? check.errors.front() : !check.warnings.empty() ? check.warnings.front() : "";
         if (problem.empty()) problem = putClosing(m.id, *closing);
         if (problem.empty()) {
@@ -270,6 +247,21 @@ BatchResult MeterService::registerAll(const Month& month) {
         } else result.review.push_back(m.config.name + ": " + problem);
     }
     return result;
+}
+
+std::string MeterService::write(const std::filesystem::path& folder, const std::string& name, const std::string& text, std::filesystem::path& file) const {
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    file = folder / fromUtf8(name);
+    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+    stream << text;
+    stream.flush();
+    return stream ? "" : "Não foi possível gravar " + name + ". Se está aberto em outro programa, feche e tente de novo";
+}
+
+std::string MeterService::exportLog(int id, std::filesystem::path& file) const {
+    const Meter* meter = find(id);
+    return meter ? write(exportDir(), fileNameFor(meter->config.name) + ".csv", meter->log.toCsv(), file) : "Medidor não encontrado";
 }
 
 std::string MeterService::exportMonth(const Month& month, std::filesystem::path& file) const {
@@ -300,14 +292,7 @@ std::string MeterService::exportMonth(const Month& month, std::filesystem::path&
     }
     char name[32];
     std::snprintf(name, sizeof(name), "%04d-%02d.csv", month.year, month.month);
-    const auto folder = consumptionDir() / "fechamentos";
-    std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    file = folder / name;
-    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
-    stream << out;
-    stream.flush();
-    return stream ? "" : "Não foi possível gravar " + toUtf8(file.filename()) + ". Se está aberto no Excel, feche e tente de novo";
+    return write(exportDir(), name, out, file);
 }
 
 std::string MeterService::writeReport(int id, const Month& month, std::filesystem::path& file) const {
@@ -316,14 +301,8 @@ std::string MeterService::writeReport(int id, const Month& month, std::filesyste
     if (meters.empty()) return "Medidor não encontrado";
     char name[32];
     std::snprintf(name, sizeof(name), "%04d-%02d", month.year, month.month);
-    const auto folder = consumptionDir() / "relatorios";
-    std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    file = folder / fromUtf8(name + (id ? " " + fileNameFor(meters.front()->config.name) : std::string()) + ".html");
-    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
-    stream << monthlyReport(meters, month, !id, toLocal(std::chrono::system_clock::now()));
-    stream.flush();
-    return stream ? "" : "Não foi possível gravar o relatório em consumo/relatorios";
+    return write(m_dir / "relatorios", name + (id ? " " + fileNameFor(meters.front()->config.name) : std::string()) + ".html",
+                 monthlyReport(meters, month, !id, toLocal(std::chrono::system_clock::now())), file);
 }
 
 } // namespace fasor

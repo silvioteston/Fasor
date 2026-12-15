@@ -5,7 +5,7 @@
 
 namespace fasor {
 
-// Pasta do executável: é onde ficam fasor.yaml, mapas/ e dados/.
+// Pasta do executável: é onde ficam fasor.db e mapas/.
 std::filesystem::path executableDir();
 
 std::string toUtf8(const std::filesystem::path& path);

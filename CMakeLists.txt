@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.3 LANGUAGES CXX)
+project(Fasor VERSION 0.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,17 @@ FetchContent_Declare(yaml-cpp
     GIT_TAG 56e3bb550c91fd7005566f19c079cb7a503223cf # 0.9.0
 )
 FetchContent_MakeAvailable(yaml-cpp)
+if(POLICY CMP0135) # CMake 3.24+: data de extração nos arquivos do .zip
+    cmake_policy(SET CMP0135 NEW)
+endif()
+FetchContent_Declare(sqlite
+    URL https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+    URL_HASH SHA3_256=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+)
+FetchContent_MakeAvailable(sqlite)
+add_library(sqlite3 STATIC ${sqlite_SOURCE_DIR}/sqlite3.c)
+target_include_directories(sqlite3 SYSTEM PUBLIC ${sqlite_SOURCE_DIR})
+target_compile_definitions(sqlite3 PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_DQS=0 SQLITE_DEFAULT_MEMSTATUS=0)
 
 find_package(Threads REQUIRED)
 
@@ -46,6 +57,7 @@ add_library(fasor_nucleo STATIC
     src/medidor/RegisterMap.cpp
     src/medidor/MeterReader.cpp
     src/medidor/MeterWorker.cpp
+    src/medidor/PolarityWatch.cpp
     src/medidor/TransformerRatio.cpp
     src/app/Config.cpp
     src/app/Format.cpp
@@ -55,10 +67,12 @@ add_library(fasor_nucleo STATIC
     src/app/Version.cpp
     src/consumo/ConsumptionLog.cpp
     src/consumo/LocalTime.cpp
+    src/dados/Database.cpp
+    src/dados/Store.cpp
 )
 target_include_directories(fasor_nucleo PUBLIC src PRIVATE ${FASOR_GERADOS})
 add_dependencies(fasor_nucleo fasor_versao)
-target_link_libraries(fasor_nucleo PUBLIC yaml-cpp::yaml-cpp Threads::Threads)
+target_link_libraries(fasor_nucleo PUBLIC yaml-cpp::yaml-cpp Threads::Threads PRIVATE sqlite3)
 if(WIN32)
     target_compile_definitions(fasor_nucleo PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
     target_link_libraries(fasor_nucleo PUBLIC ws2_32)
@@ -165,7 +179,7 @@ if(FASOR_TESTES)
     )
     FetchContent_MakeAvailable(doctest)
 
-    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp)
+    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp tests/test_dados.cpp)
     target_link_libraries(fasor-testes PRIVATE fasor_nucleo doctest::doctest)
     target_compile_definitions(fasor-testes PRIVATE FASOR_MAPAS="${CMAKE_SOURCE_DIR}/mapas")
     add_test(NAME unidade COMMAND fasor-testes)

@@ -62,7 +62,7 @@ Window::Window(const char* title, int width, int height) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
-    io.IniFilename = nullptr; // a configuração do usuário fica só no fasor.yaml
+    io.IniFilename = nullptr; // a configuração do usuário fica só no fasor.db
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     applyTheme(scale);
     if (!ImGui_ImplGlfw_InitForOpenGL(m_window, true) || !ImGui_ImplOpenGL3_Init("#version 130")) {

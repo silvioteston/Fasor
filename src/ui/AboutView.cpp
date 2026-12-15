@@ -68,7 +68,7 @@ void App::drawAbout() {
         {"Pasta", toUtf8(m_dir)},
         {"Desenvolvimento", "Silvio Teston (silvioteston@gmail.com)"},
         {"Coautoria", "Claude Opus 5.5 (Anthropic)"},
-        {"Bibliotecas", "Dear ImGui, GLFW, yaml-cpp e fonte Roboto"},
+        {"Bibliotecas", "Dear ImGui, GLFW, SQLite, yaml-cpp e fonte Roboto"},
     };
     if (ImGui::BeginTable("dados", 2)) {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, px(130));

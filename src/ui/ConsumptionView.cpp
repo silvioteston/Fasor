@@ -55,15 +55,6 @@ void App::drawConsumption(const Meter& meter) {
     const auto energy = static_cast<size_t>(m_energy);
     const auto& kind = kEnergies[energy];
 
-    if (!meter.logError.empty()) {
-        coloredWrapped(color::bad, "O histórico de consumo não pôde ser lido: " + meter.logError + ".");
-        mutedText("O arquivo foi mantido como está. Corrija-o e clique em Reler.");
-        if (button("Reler")) m_service->reloadLog(meter.id);
-        ImGui::SameLine();
-        if (button("Abrir pasta")) openFolder(m_service->consumptionDir());
-        return;
-    }
-
     if (button("Registrar leitura", ButtonKind::Primary)) {
         // O mês a fechar; se já foi fechado, o seguinte
         const auto suggested = closingMonth(localNow());
@@ -85,9 +76,15 @@ void App::drawConsumption(const Meter& meter) {
             if (ImGui::Selectable(kEnergies[static_cast<size_t>(i)].name, i == m_energy)) m_energy = i;
         ImGui::EndCombo();
     }
-    const char* folder = "Abrir pasta";
-    ImGui::SameLine(ImGui::GetContentRegionMax().x - buttonWidth(folder));
-    if (button(folder)) openFolder(m_service->consumptionDir());
+    const char* exportLabel = "Exportar CSV";
+    ImGui::SameLine(ImGui::GetContentRegionMax().x - buttonWidth(exportLabel));
+    ImGui::BeginDisabled(meter.log.closings().empty());
+    if (button(exportLabel)) {
+        std::filesystem::path file;
+        m_reportError = m_service->exportLog(meter.id, file);
+        if (m_reportError.empty()) openFolder(file.parent_path());
+    }
+    ImGui::EndDisabled();
 
     if (meter.log.closings().empty()) {
         ImGui::Spacing();
@@ -158,8 +155,9 @@ void App::drawConsumption(const Meter& meter) {
             std::string status = c.status();
             if (c.manual) status += ", digitada";
             if (c.factorSource == FactorSource::Typed || c.factorSource == FactorSource::Registry) status += std::string(", fator ") + (c.factorSource == FactorSource::Typed ? "digitado" : "do cadastro");
-            if (c.editedOutside) status += ", CSV alterado: consumo recalculado";
-            ImGui::PushStyleColor(ImGuiCol_Text, c.minimum || c.months > 1 || c.editedOutside ? color::warning : color::muted);
+            const auto supplied = meter.suppliedWarning(c);
+            if (!supplied.empty()) status = "Possível TC invertido. " + supplied;
+            ImGui::PushStyleColor(ImGuiCol_Text, c.minimum || c.months > 1 || !supplied.empty() ? color::warning : color::muted);
             ImGui::TextUnformatted(status.c_str());
             ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", status.c_str());
@@ -181,7 +179,6 @@ void App::drawConsumption(const Meter& meter) {
 }
 
 void App::openClosing(const Meter& meter, const Month& month) {
-    m_service->reloadLog(meter.id); // o CSV pode ter sido editado fora do programa
     const Closing* existing = meter.log.find(month);
     ClosingForm f;
     f.opening = true;
@@ -205,6 +202,11 @@ void App::openClosing(const Meter& meter, const Month& month) {
     }
     if (existing) {
         f.existing = f.manual = true;
+        try {
+            f.changes = m_service->closingChanges(meter.id, month);
+        } catch (const std::exception& e) {
+            f.error = e.what();
+        }
         f.date = formatDateTime(existing->at);
         f.factor = plainNumber(existing->factor, 9);
         f.factorSource = existing->factorSource;
@@ -339,7 +341,7 @@ void App::drawClosingForm() {
             c.lastOld[k] = number(f.lastOld[k], "Leitura final");
             c.firstNew[k] = number(f.firstNew[k], "Leitura inicial");
         }
-    const auto check = meter->log.check(c);
+    const auto check = m_service->check(*meter, c);
 
     ImGui::Spacing();
     if (ImGui::BeginTable("valores", f.restarted ? 6 : 4, ImGuiTableFlags_BordersInnerH)) {
@@ -416,10 +418,14 @@ void App::drawClosingForm() {
     if (problems.empty()) {
         if (check.replaces && !f.existing)
             coloredWrapped(color::warning, "Já existe uma leitura para " + formatMonth(month) +
-                                               ". Registrar substitui a atual; uma cópia fica em consumo/copias.");
+                                               ". Registrar substitui a atual, que fica guardada no histórico de alterações.");
         for (const auto& text : check.warnings) coloredWrapped(color::warning, text + ".");
     }
     if (!f.error.empty()) coloredWrapped(color::bad, f.error);
+    for (const auto& change : f.changes)
+        mutedText(((change.erased ? "Excluída em " : "Corrigida em ") + formatDateTime(change.at).substr(0, 16) + ". Antes: " +
+                   formatNumber(change.before.raw[kActiveEnergy], 3) + " kWh, fator " + plainNumber(change.before.factor, 4) + ", lida em " +
+                   formatDateTime(change.before.at).substr(0, 16) + (change.before.manual ? ", digitada" : "") + ".").c_str());
     ImGui::EndChild();
 
     bool done = false;
