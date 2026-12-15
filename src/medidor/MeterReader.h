@@ -1,6 +1,7 @@
 #pragma once
 
 #include "medidor/RegisterMap.h"
+#include "medidor/TransformerRatio.h"
 #include "modbus/ModbusClient.h"
 
 #include <chrono>
@@ -15,13 +16,14 @@ struct MeterConnection {
     uint16_t port = 502;
     uint8_t unit = 1;
     int timeoutMs = 1000;
-    double rtc = 1.0;
+    double rtc = 1.0; // do cadastro: usadas só se o medidor não tiver as suas
     double rtp = 1.0;
 };
 
 struct Reading {
     std::chrono::system_clock::time_point time;
     std::vector<double> values; // na ordem de RegisterMap::parameters
+    TransformerRatio rtc, rtp;  // as aplicadas a values
     int responseMs = 0;
 };
 
@@ -35,9 +37,16 @@ public:
     const RegisterMap& map() const { return *m_map; }
 
 private:
+    ModbusStatus ensureConnected();
+    void refreshRatios();
+
     std::shared_ptr<const RegisterMap> m_map;
     MeterConnection m_connection;
     ModbusClient m_client;
+    TransformerRatio m_rtc, m_rtp;
+    bool m_ratiosKnown = false; // o medidor já informou as dele
+    int m_ratioFailures = 0;
+    std::chrono::steady_clock::time_point m_nextRatios{};
 };
 
 } // namespace fasor

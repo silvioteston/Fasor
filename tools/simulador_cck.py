@@ -17,11 +17,12 @@ import threading
 import time
 
 INICIO = 1024
-FLOATS = 61  # 122 registradores
+FLOATS = 64  # 128 registradores; o firmware antigo só tem os 61 primeiros
 
 
 class Medidor:
-    def __init__(self, tensao, corrente, rtc, rtp, fixo):
+    def __init__(self, tensao, corrente, rtc, rtp, fixo, programado):
+        self.programado = programado
         self.tensao, self.corrente = tensao, corrente
         self.rtc, self.rtp, self.fixo = rtc, rtp, fixo
         self.kwh = 12345.678901
@@ -59,11 +60,14 @@ class Medidor:
                 self.kwh += sum(p) * horas / 1000
                 self.kvarh += sum(q) * horas / 1000
             for posicao, energia in ((36, self.kwh), (38, 0.0), (40, self.kvarh), (42, 0.0)):
+                energia /= self.rtc * self.rtp
                 inteiro = math.floor(energia)
                 f[posicao] = inteiro
                 f[posicao + 1] = (energia - inteiro) * 1e6
             f[54:57] = [2.1, 2.2, 2.3]
             f[57:60] = [8.1, 8.2, 8.3]
+            # Como no firmware 3.5 real: no TC, o secundário vem antes do primário.
+            f[60:64] = [380 * self.rtp, 380, 5, 5 * self.rtc] if self.programado else [1, 1, 1, 1]
             return f
 
     def bytes(self):
@@ -93,6 +97,8 @@ class Conexao(socketserver.BaseRequestHandler):
                 if servidor.modo == "mudo":
                     continue
                 resposta = self.responder(pdu)
+                if resposta is None:
+                    continue
                 quadro = struct.pack(">HHHB", transacao, 0, len(resposta) + 1, unidade) + resposta
                 if servidor.modo == "picado":  # resposta fragmentada em vários pacotes
                     for k in range(0, len(quadro), 50):
@@ -114,7 +120,10 @@ class Conexao(socketserver.BaseRequestHandler):
         inicio, quantidade = struct.unpack(">HH", pdu[1:])
         if not 1 <= quantidade <= 125:
             return bytes((funcao | 0x80, 3))
-        if inicio < INICIO or inicio + quantidade > INICIO + FLOATS * 2:
+        if inicio >= INICIO + 120 and self.server.modo == "mudo-tc":
+            return None
+        fim = INICIO + (122 if self.server.modo == "antigo" else FLOATS * 2)
+        if inicio < INICIO or inicio + quantidade > fim:
             return bytes((funcao | 0x80, 2))
         desloc = (inicio - INICIO) * 2
         dados = self.server.medidor.bytes()[desloc:desloc + quantidade * 2]
@@ -135,11 +144,13 @@ def main():
     a.add_argument("--rtc", type=float, default=1.0)
     a.add_argument("--rtp", type=float, default=1.0)
     a.add_argument("--fixo", action="store_true", help="valores constantes")
-    a.add_argument("--modo", choices=("normal", "mudo", "excecao", "picado", "cai"), default="normal")
+    a.add_argument("--modo", choices=("normal", "mudo", "excecao", "picado", "cai", "antigo", "mudo-tc"), default="normal",
+                   help="antigo: sem registradores de TC e TP; mudo-tc: não responde a eles")
+    a.add_argument("--sem-programacao", action="store_true", help="TC e TP em 1/1, como de fábrica")
     args = a.parse_args()
 
     with Servidor((args.host, args.porta), Conexao) as servidor:
-        servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo)
+        servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao)
         servidor.modo = args.modo
         print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", flush=True)
         try:

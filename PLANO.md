@@ -3,12 +3,18 @@
 Aplicativo portátil para Windows e Linux que lê multimedidores de energia via Modbus TCP.
 Sem instalador: o usuário extrai a pasta, abre o executável e usa.
 
+O uso principal é registrar o consumo mensal de cada medidor, para rateio.
+
 ```
 fasor/
 ├── fasor.exe         (no Linux: fasor)
 ├── fasor.yaml        medidores cadastrados e preferências
 ├── mapas/
 │   └── cck.yaml      um mapa de registradores por marca/modelo
+├── consumo/
+│   ├── <medidor>.csv          consumo mensal, um arquivo por medidor
+│   ├── copias/                cópia automática antes de cada alteração
+│   └── fechamentos/2026-11.csv   todos os medidores de um mês, quando exportado
 └── dados/
     └── <medidor>/2026-12-15.csv
 ```
@@ -17,7 +23,7 @@ fasor/
 
 - **Só leitura.** O Fasor nunca grava nada no medidor. "Configurar" é cadastrar o medidor no app.
 - **Só Modbus TCP.** RTU (RS-485) está fora.
-- **Modelos:** CCK7550 e CCK7200, com o mesmo mapa. Kron entra quando houver manual.
+- **Modelos:** CCK7550 e CCK7200, com o mesmo mapa. Kron e Embrasul vêm depois.
 - **Mapa em YAML, tela montada a partir dele.** Um modelo novo com tipos já suportados não exige recompilar.
 - **Windows e Linux, com o mesmo código.** Windows é o uso principal (mais de 90%); as etapas são testadas nos dois.
 - **C++20, Dear ImGui e ImPlot, sobre GLFW e OpenGL.** Executável único; no Windows, com runtime estático.
@@ -27,6 +33,7 @@ fasor/
 ### Cadastro
 - Nome, campus, local, modelo, IP ou nome do host, porta, unit ID, RTC, RTP, tensão nominal
   e intervalo de leitura.
+- RTC e RTP são lidas do medidor. As do cadastro só valem se ele não tiver nada programado, com aviso.
 - Tipo de tensão lida: fase-neutro (padrão) ou fase-fase.
 - Ao salvar, tenta comunicar e mostra o resultado: online, sem resposta ou erro Modbus.
 - Vários medidores, independentes entre si. A queda de um não afeta os outros, e a reconexão é automática.
@@ -35,6 +42,20 @@ fasor/
 - **Lista:** medidores por campus, com status, tensões, potência e alertas.
 - **Detalhe:** todas as leituras do medidor.
 - **Gráficos:** independentes por medidor, ao vivo ou a partir do datalog, com as faixas do PRODIST ao fundo.
+
+### Consumo mensal
+- Um CSV por medidor, com uma linha por mês: leitura do medidor, consumo calculado, dias, fator e situação, para
+  energia ativa consumida e fornecida e reativa indutiva e capacitiva.
+- Consumo = (leitura atual - anterior) x RTC x RTP. A leitura é guardada como está no medidor, sem o fator, e é dela
+  que tudo é recalculado: corrigir um mês acerta o seguinte.
+- Leitura menor que a anterior não é aceita sem informar reset ou troca. Nesse caso:
+  consumo = (final antes - anterior) + (atual - inicial depois). Sem a final, o consumo é marcado como mínimo.
+- Avisos: meses acumulados, fator alterado, consumo zero ou muito fora da média diária dos meses anteriores.
+- A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída.
+- Mês de referência: até o dia 15, sugere o mês anterior; depois, o corrente. O usuário pode mudar.
+- Gráfico por mês, com o ano anterior ao lado.
+- Fechamento mensal: todos os medidores, com o percentual de cada um no rateio, registro em lote e exportação.
+  O que gera aviso fica fora do lote, para ser conferido. Medidor geral pode ficar fora do rateio.
 
 ### Datalog
 - Liga e desliga por medidor, com intervalo próprio (padrão: 10 s).
@@ -66,12 +87,13 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 
 1. Leitura do CCK, simulador de medidor e testes
 2. Cadastro, lista e detalhe
-3. Alertas PRODIST
-4. Datalog
-5. Gráficos
-6. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
+3. Consumo mensal e rateio
+4. Alertas PRODIST
+5. Datalog
+6. Gráficos ao vivo e do datalog
+7. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
 
 ## Depois da versão 1
 
-- Medidores Kron
+- Medidores Kron e Embrasul
 - Cálculo de DRP e DRC a partir do datalog

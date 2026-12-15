@@ -15,13 +15,22 @@ medidor:
 
 conexao:
   porta: 502
-  timeout_ms: 1000
+  timeout_ms: 3000
 
 leitura:
   funcao: 3             # 3 = holding registers, 4 = input registers
   ordem_bytes: CDAB     # conferido com um medidor real
   blocos:               # cada bloco é uma requisição (máximo de 125 registradores)
     - { inicio: 1024, quantidade: 122 }
+
+# TC e TP programados no medidor: os dois registradores de cada um, em float32. A ordem entre
+# primário e secundário não importa: vale o maior dividido pelo menor. Seção opcional; sem ela,
+# ou se o medidor não tiver nada programado (1/1), valem a RTC e a RTP do cadastro.
+# No firmware 3.5, 1148 traz o secundário e 1150 o primário, como no manual do CCK7200S
+# e ao contrário do manual do CCK7550S.
+relacoes:
+  tp: [1144, 1146]
+  tc: [1148, 1150]
 
 parametros:
   # Tensões

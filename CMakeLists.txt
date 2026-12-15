@@ -4,7 +4,9 @@ cmake_minimum_required(VERSION 3.21)
 # Precisa vir antes de project().
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Fasor VERSION 0.1.0 LANGUAGES CXX)
+# Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
+# O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
+project(Fasor VERSION 0.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,12 +33,30 @@ FetchContent_MakeAvailable(yaml-cpp)
 
 find_package(Threads REQUIRED)
 
+set(FASOR_GERADOS ${CMAKE_BINARY_DIR}/gerados)
+find_package(Git QUIET)
+add_custom_target(fasor_versao
+    COMMAND ${CMAKE_COMMAND} -DBASE=${PROJECT_VERSION} -DFONTES=${CMAKE_SOURCE_DIR} -DGIT=${GIT_EXECUTABLE}
+        -DSAIDA=${FASOR_GERADOS}/Versao.h -P ${CMAKE_SOURCE_DIR}/cmake/Versao.cmake
+    BYPRODUCTS ${FASOR_GERADOS}/Versao.h
+    COMMENT "Versão a partir do Git" VERBATIM)
+
 add_library(fasor_nucleo STATIC
     src/modbus/ModbusClient.cpp
     src/medidor/RegisterMap.cpp
     src/medidor/MeterReader.cpp
+    src/medidor/MeterWorker.cpp
+    src/medidor/TransformerRatio.cpp
+    src/app/Config.cpp
+    src/app/Format.cpp
+    src/app/MeterService.cpp
+    src/app/Paths.cpp
+    src/app/Version.cpp
+    src/consumo/ConsumptionLog.cpp
+    src/consumo/LocalTime.cpp
 )
-target_include_directories(fasor_nucleo PUBLIC src)
+target_include_directories(fasor_nucleo PUBLIC src PRIVATE ${FASOR_GERADOS})
+add_dependencies(fasor_nucleo fasor_versao)
 target_link_libraries(fasor_nucleo PUBLIC yaml-cpp::yaml-cpp Threads::Threads)
 if(WIN32)
     target_compile_definitions(fasor_nucleo PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
@@ -45,6 +65,7 @@ endif()
 if(MSVC)
     target_compile_options(fasor_nucleo PUBLIC /utf-8 /permissive-)
     target_compile_options(fasor_nucleo PRIVATE /W4)
+    target_compile_definitions(fasor_nucleo PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(fasor_nucleo PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -53,7 +74,89 @@ endif()
 add_executable(fasor-cli src/cli/main.cpp)
 target_link_libraries(fasor-cli PRIVATE fasor_nucleo)
 
+# Interface gráfica: GLFW + OpenGL 3, o mesmo código no Windows e no Linux
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG d9d6f0f1f967807ffade6598ea9a631ebaf37a56 # 3.5.1
+)
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG 1ddd7ee13d12cf2663ca175141e38398fab39711 # 1.93.1
+)
+FetchContent_MakeAvailable(glfw imgui)
+find_package(OpenGL REQUIRED)
+
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+target_link_libraries(imgui PUBLIC glfw OpenGL::GL)
+
+# A fonte vai dentro do executável, para não depender de mais um arquivo
+if(NOT EXISTS ${FASOR_GERADOS}/RobotoMedium.h)
+    file(READ ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf FONTE HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," FONTE "${FONTE}")
+    file(WRITE ${FASOR_GERADOS}/RobotoMedium.h
+        "#pragma once\ninline constexpr unsigned char kRobotoMedium[] = {${FONTE}};\n")
+endif()
+
+# Ícone da janela, embutido. No Windows, o do executável vem do fasor.rc.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS recursos/icone64.rgba)
+file(READ recursos/icone64.rgba ICONE HEX)
+string(REGEX REPLACE "(..)" "0x\\1," ICONE "${ICONE}")
+file(CONFIGURE OUTPUT ${FASOR_GERADOS}/Icone64.h
+    CONTENT "#pragma once\ninline constexpr unsigned char kIcone64[] = {${ICONE}};\n")
+
+add_library(fasor_ui STATIC
+    src/ui/AboutView.cpp
+    src/ui/App.cpp
+    src/ui/ConsumptionView.cpp
+    src/ui/MeterDetail.cpp
+    src/ui/MeterForm.cpp
+    src/ui/MeterList.cpp
+    src/ui/MonthlyChart.cpp
+    src/ui/MonthlyView.cpp
+    src/ui/Theme.cpp
+    src/ui/Window.cpp
+)
+target_include_directories(fasor_ui PRIVATE ${FASOR_GERADOS})
+target_link_libraries(fasor_ui PUBLIC fasor_nucleo imgui)
+if(MSVC)
+    target_compile_options(fasor_ui PRIVATE /W4)
+else()
+    target_compile_options(fasor_ui PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(fasor src/ui/main.cpp)
+target_link_libraries(fasor PRIVATE fasor_ui)
+if(WIN32)
+    enable_language(RC)
+    target_sources(fasor PRIVATE recursos/fasor.rc)
+    target_include_directories(fasor PRIVATE ${FASOR_GERADOS} recursos)
+    set_property(SOURCE recursos/fasor.rc APPEND PROPERTY OBJECT_DEPENDS ${FASOR_GERADOS}/Versao.h)
+endif()
+if(MSVC)
+    # Aplicativo de janela, sem console, mas com main() comum
+    set_target_properties(fasor PROPERTIES WIN32_EXECUTABLE ON)
+    target_link_options(fasor PRIVATE /ENTRY:mainCRTStartup)
+endif()
+add_custom_command(TARGET fasor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/mapas $<TARGET_FILE_DIR:fasor>/mapas)
+
 if(FASOR_TESTES)
+    add_executable(fasor-roteiro tools/ui_roteiro.cpp)
+    target_link_libraries(fasor-roteiro PRIVATE fasor_ui)
+
     enable_testing()
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
@@ -61,14 +164,17 @@ if(FASOR_TESTES)
     )
     FetchContent_MakeAvailable(doctest)
 
-    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp)
+    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp)
     target_link_libraries(fasor-testes PRIVATE fasor_nucleo doctest::doctest)
     target_compile_definitions(fasor-testes PRIVATE FASOR_MAPAS="${CMAKE_SOURCE_DIR}/mapas")
     add_test(NAME unidade COMMAND fasor-testes)
 
+    add_executable(fasor-monitor tests/monitor.cpp)
+    target_link_libraries(fasor-monitor PRIVATE fasor_nucleo)
+
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_FOUND)
         add_test(NAME simulador
-            COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tests/test_simulador.py" $<TARGET_FILE:fasor-cli>)
+            COMMAND Python3::Interpreter "${CMAKE_SOURCE_DIR}/tests/test_simulador.py" $<TARGET_FILE:fasor-cli> $<TARGET_FILE:fasor-monitor>)
     endif()
 endif()

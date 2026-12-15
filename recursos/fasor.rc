@@ -1,0 +1,27 @@
+#pragma code_page(65001)
+#include "Versao.h"
+
+// O GLFW usa o recurso GLFW_ICON como ícone da janela.
+GLFW_ICON ICON "fasor.ico"
+
+1 VERSIONINFO
+FILEVERSION FASOR_VERSAO_RC
+PRODUCTVERSION FASOR_VERSAO_RC
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041604b0"
+        BEGIN
+            VALUE "FileDescription", "Fasor, leitor de multimedidores de energia"
+            VALUE "ProductName", "Fasor"
+            VALUE "ProductVersion", FASOR_VERSAO
+            VALUE "FileVersion", FASOR_VERSAO
+            VALUE "CompanyName", "Silvio Teston"
+            VALUE "OriginalFilename", "fasor.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x416, 1200
+    END
+END

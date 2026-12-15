@@ -22,8 +22,8 @@ constexpr const char* kUsage =
     "Uso: fasor-cli --mapa ARQUIVO --host IP [opções]\n"
     "  --porta N       porta TCP (padrão: a do mapa)\n"
     "  --unit N        unit ID (padrão: 1)\n"
-    "  --rtc X         relação do TC (padrão: 1)\n"
-    "  --rtp X         relação do TP (padrão: 1)\n"
+    "  --rtc X         relação do TC, se o medidor não tiver uma programada (padrão: 1)\n"
+    "  --rtp X         relação do TP, idem (padrão: 1)\n"
     "  --timeout N     prazo de resposta em ms (padrão: o do mapa)\n"
     "  --leituras N    quantidade de leituras; 0 = sem fim (padrão: 1)\n"
     "  --intervalo X   segundos entre leituras (padrão: 1)\n"
@@ -66,6 +66,8 @@ void print(const RegisterMap& map, const Reading& reading, bool csv) {
         if (std::isnan(reading.values[i])) std::printf("  %s %14s\n", padded(p.name, 28).c_str(), "--");
         else std::printf("  %s %14.*f %s\n", padded(p.name, 28).c_str(), p.decimals, reading.values[i], p.unit.c_str());
     }
+    const auto origin = [](const TransformerRatio& r) { return r.fromDevice() ? "medidor" : "informada"; };
+    std::printf("\nRTC %s (%s), RTP %s (%s)", reading.rtc.text.c_str(), origin(reading.rtc), reading.rtp.text.c_str(), origin(reading.rtp));
     std::printf("\nResposta em %d ms\n", reading.responseMs);
 }
 
@@ -109,11 +111,14 @@ int main(int argc, char** argv) {
         MeterReader reader(map, connection);
 
         bool failed = false;
+        std::string lastWarning;
         for (int n = 0; readings == 0 || n < readings; ++n) {
             if (n > 0) std::this_thread::sleep_for(std::chrono::duration<double>(interval));
             Reading reading;
             if (reader.read(reading) == ModbusStatus::Ok) {
                 print(*map, reading, csv);
+                if (const auto warning = ratioWarning(reading.rtc, reading.rtp); !warning.empty() && warning != lastWarning)
+                    std::fprintf(stderr, "Aviso: %s\n", (lastWarning = warning).c_str());
             } else {
                 failed = true;
                 std::fprintf(stderr, "%s\n", reader.lastError().c_str());

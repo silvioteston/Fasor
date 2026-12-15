@@ -1,10 +1,12 @@
 #include "medidor/RegisterMap.h"
+#include "medidor/TransformerRatio.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 using namespace fasor;
 
@@ -94,4 +96,33 @@ TEST_CASE("mapa CCK decodifica bytes capturados de um medidor real") {
     const std::vector<uint8_t> firmware{0x00, 0x00, 0x40, 0x60}; // registradores 1024 e 1025
     std::copy(firmware.begin(), firmware.end(), block.begin());
     CHECK(map.decode({block}, 1, 1).at(static_cast<size_t>(map.indexOf("fw_ver"))) == 3.5);
+}
+
+TEST_CASE("RTC e RTP programadas no medidor") {
+    using Source = TransformerRatio::Source;
+    // Bytes de um CCK7550 real (firmware 3.5), de 1144 a 1151: TP 380/380 e TC 400/5
+    const std::vector<uint8_t> data{0x00, 0x00, 0x43, 0xBE, 0x00, 0x00, 0x43, 0xBE, 0x00, 0x00, 0x40, 0xA0, 0x00, 0x00, 0x43, 0xC8};
+    const auto map = RegisterMap::load(std::filesystem::path(FASOR_MAPAS) / "cck.yaml");
+    REQUIRE(map.ratios);
+    CHECK(map.ratios->block.start == 1144);
+    CHECK(map.ratios->block.count == 8);
+    const auto& r = *map.ratios;
+    const auto rtc = ratioFromDevice(map.decodeRatio(data, r.tc[0]), map.decodeRatio(data, r.tc[1]), 1);
+    const auto rtp = ratioFromDevice(map.decodeRatio(data, r.tp[0]), map.decodeRatio(data, r.tp[1]), 1);
+    CHECK(rtc.value == 80);
+    CHECK(rtc.text == "400/5");
+    CHECK(rtp.value == 1);
+    CHECK(rtp.fromDevice());
+    CHECK(ratioWarning(rtc, rtp).empty());
+    CHECK(ratioFromDevice(400, 5, 1).value == 80); // ordem do manual
+
+    for (const auto& [a, b] : {std::pair(1.0, 1.0), {0.0, 0.0}, {0.0, 5.0}, {-400.0, 5.0}, {std::nan(""), 5.0}, {1e30, 5.0}}) {
+        const auto fallback = ratioFromDevice(a, b, 40);
+        CHECK(fallback.source == Source::NotProgrammed);
+        CHECK(fallback.value == 40);
+        CHECK(ratioWarning(fallback, rtp).find("cadastro: 40") != std::string::npos);
+    }
+    // Sem TP programado nem cadastrado é o normal em baixa tensão
+    CHECK(ratioWarning(rtc, ratioFromDevice(1, 1, 1)).empty());
+    CHECK(!ratioWarning(rtc, ratioFromDevice(1, 1, 120)).empty());
 }

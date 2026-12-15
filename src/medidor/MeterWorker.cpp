@@ -1,0 +1,55 @@
+#include "medidor/MeterWorker.h"
+
+#include <algorithm>
+
+namespace fasor {
+
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+MeterWorker::MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection,
+                         std::chrono::milliseconds interval)
+    : m_reader(std::move(map), std::move(connection)),
+      m_thread([this, interval](std::stop_token stop) { run(stop, interval); }) {}
+
+MeterSnapshot MeterWorker::snapshot() const {
+    std::lock_guard lock(m_mutex);
+    return m_snapshot;
+}
+
+void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) {
+    // Com o medidor fora, insiste no mínimo a cada 30 s, sem martelar a rede.
+    const std::chrono::milliseconds retry = std::clamp<std::chrono::milliseconds>(interval, 5s, 30s);
+    int failures = 0;
+    auto next = Clock::now();
+
+    while (!stop.stop_requested()) {
+        Reading reading;
+        const auto status = m_reader.read(reading);
+        const auto now = Clock::now();
+
+        std::unique_lock lock(m_mutex);
+        if (status == ModbusStatus::Ok) {
+            failures = 0;
+            m_snapshot = {MeterState::Online, {}, std::move(reading), now};
+            next = std::max(next + interval, now);
+        } else if (status == ModbusStatus::Exception) {
+            failures = 0;
+            m_snapshot.state = MeterState::ModbusError;
+            m_snapshot.message = m_reader.lastError();
+            next = now + interval;
+        } else if (++failures == 1) {
+            // A primeira leitura depois de conectar às vezes se perde: tenta de novo antes de avisar.
+            next = now;
+            continue;
+        } else {
+            m_snapshot.state = MeterState::Offline;
+            m_snapshot.message = m_reader.lastError();
+            next = now + retry;
+        }
+        m_wake.wait_until(lock, stop, next, [] { return false; });
+    }
+    m_finished = true;
+}
+
+} // namespace fasor

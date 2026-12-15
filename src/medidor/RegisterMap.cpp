@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <fstream>
@@ -9,6 +10,7 @@
 #include <limits>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace fasor {
 
@@ -134,6 +136,19 @@ RegisterMap build(const YAML::Node& root) {
         map.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint16_t>(count)});
     }
 
+    if (const auto ratios = root["relacoes"]) {
+        RatioRegisters r;
+        for (const auto& [key, target] : {std::pair("tc", &r.tc), std::pair("tp", &r.tp)}) {
+            const auto addresses = required<std::vector<int>>(ratios, key, "relacoes");
+            if (addresses.size() != 2) invalid(std::string("relacoes: '") + key + "' precisa de dois endereços");
+            for (size_t i = 0; i < 2; ++i) (*target)[i] = static_cast<uint16_t>(inRange(addresses[i], 0, 65534, key, "relacoes"));
+        }
+        const auto [first, last] = std::minmax({r.tc[0], r.tc[1], r.tp[0], r.tp[1]});
+        if (last - first + 2 > kMaxRegistersPerRequest) invalid("relacoes: os endereços precisam caber em uma leitura");
+        r.block = {first, static_cast<uint16_t>(last - first + 2)};
+        map.ratios = r;
+    }
+
     const auto parameters = root["parametros"];
     if (!parameters || !parameters.IsSequence() || parameters.size() == 0) invalid("falta a lista 'parametros'");
     std::set<std::string> ids;
@@ -188,6 +203,13 @@ int RegisterMap::indexOf(std::string_view id) const {
     for (size_t i = 0; i < parameters.size(); ++i)
         if (parameters[i].id == id) return static_cast<int>(i);
     return -1;
+}
+
+double RegisterMap::decodeRatio(const std::vector<uint8_t>& data, uint16_t address) const {
+    if (!ratios || address < ratios->block.start) return std::numeric_limits<double>::quiet_NaN();
+    const size_t offset = static_cast<size_t>(address - ratios->block.start) * 2;
+    if (offset + 4 > data.size()) return std::numeric_limits<double>::quiet_NaN();
+    return decodeRaw(data.data() + offset, ValueType::Float32, byteOrder);
 }
 
 std::vector<double> RegisterMap::decode(const std::vector<std::vector<uint8_t>>& blockData,

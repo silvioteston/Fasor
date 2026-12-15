@@ -2,13 +2,42 @@
 
 Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Linux. Sem instalador.
 
-**Em desenvolvimento.** Hoje o projeto tem a leitura dos CCK7550 e CCK7200 pela linha de comando.
-A interface gráfica é a próxima etapa: veja o [plano](PLANO.md).
+**Em desenvolvimento.** Já dá para cadastrar medidores CCK7550 e CCK7200, ver as leituras ao vivo e
+registrar o consumo mensal. Alertas do PRODIST, datalog e gráficos ao vivo vêm a seguir: veja o [plano](PLANO.md).
+
+## Usar
+
+Abra o `fasor.exe` (no Linux, `fasor`) e clique em **Novo medidor**. O cadastro fica no `fasor.yaml`, ao lado do
+executável, junto com a pasta `mapas`. Para levar tudo a outro computador, copie a pasta inteira.
+
+O Fasor só lê: nunca grava no medidor. Requer OpenGL 3.0.
+
+A RTC e a RTP são as programadas no próprio medidor. As do cadastro só valem se ele não tiver nada programado, e nesse
+caso o app avisa.
+
+### Consumo mensal
+
+1. Uma vez por mês, abra **Fechamento mensal** e clique em **Registrar todos online**. A primeira leitura de cada
+   medidor é o ponto de partida; o consumo aparece a partir da segunda.
+2. Quem não respondeu, ou teve algo fora do normal, fica listado. Clique no medidor para conferir ou digitar a leitura.
+3. **Exportar CSV** grava o mês com todos os medidores e o percentual de cada um no rateio.
+
+O histórico de cada medidor fica em `consumo/<medidor>.csv` e abre no Excel. Antes de cada alteração, o Fasor guarda
+uma cópia em `consumo/copias`. Feche o arquivo no Excel antes de registrar.
+
+Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
+fica exato; sem ela, é o mínimo.
 
 ## Compilar
 
 Requer CMake 3.21+, um compilador C++20 e Git. As bibliotecas são baixadas pelo CMake.
 Python 3 é usado só no simulador e nos testes.
+
+No Linux, instale também os cabeçalhos gráficos (Debian e Ubuntu):
+
+```
+sudo apt install libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+```
 
 Windows, no "Developer PowerShell" do Visual Studio 2022:
 
@@ -26,13 +55,18 @@ cmake --build build-linux
 ctest --test-dir build-linux --output-on-failure
 ```
 
-## Ler um medidor
+A versão (`0.3.12`) é montada sozinha a cada compilação: o último número é o de commits. Ela aparece em **Sobre**, com
+o commit usado. "Com alterações locais" indica que havia mudanças fora do commit: para distribuir, compile sem elas.
+
+O `fasor.exe` sai em `build-win\Release`, com a pasta `mapas` ao lado.
+
+## Ler um medidor pela linha de comando
 
 ```
-build-win\Release\fasor-cli.exe --mapa mapas\cck.yaml --host 192.168.0.10 --unit 1 --rtc 1 --rtp 1
+build-win\Release\fasor-cli.exe --mapa mapas\cck.yaml --host 192.168.0.10 --unit 1
 ```
 
-`--leituras 0 --intervalo 5` lê continuamente, a cada 5 s. O Fasor só lê: nunca grava no medidor.
+`--leituras 0 --intervalo 5` lê continuamente, a cada 5 s.
 
 Sem equipamento, use o simulador em outro terminal:
 

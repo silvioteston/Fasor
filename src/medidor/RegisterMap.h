@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +38,13 @@ struct RegisterBlock {
     uint16_t count = 0;
 };
 
+// Onde o medidor guarda o TC e o TP programados: dois float32 cada, primário e secundário.
+struct RatioRegisters {
+    std::array<uint16_t, 2> tc{};
+    std::array<uint16_t, 2> tp{};
+    RegisterBlock block; // cobre os quatro
+};
+
 // Mapa de registradores de uma marca, carregado de mapas/*.yaml
 struct RegisterMap {
     std::string brand;
@@ -46,6 +55,7 @@ struct RegisterMap {
     ByteOrder byteOrder = ByteOrder::ABCD;
     std::vector<RegisterBlock> blocks;
     std::vector<Parameter> parameters;
+    std::optional<RatioRegisters> ratios;
 
     // Lançam std::runtime_error com mensagem para o usuário se o mapa for inválido.
     static RegisterMap load(const std::filesystem::path& file);
@@ -58,6 +68,8 @@ struct RegisterMap {
     // com NaN onde o medidor não forneceu um número válido.
     std::vector<double> decode(const std::vector<std::vector<uint8_t>>& blockData,
                                double rtc, double rtp) const;
+    // Um float32 do bloco de relações; NaN se address estiver fora dele.
+    double decodeRatio(const std::vector<uint8_t>& data, uint16_t address) const;
 };
 
 } // namespace fasor

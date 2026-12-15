@@ -1,0 +1,34 @@
+#pragma once
+
+struct GLFWwindow;
+
+namespace fasor::ui {
+
+// Janela do sistema com contexto OpenGL e Dear ImGui prontos.
+class Window {
+public:
+    // Lança std::runtime_error se não houver OpenGL 3.0 ou ambiente gráfico.
+    Window(const char* title, int width, int height);
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+
+    bool shouldClose() const;
+    void close();
+
+    // Espera um evento ou seconds e inicia um quadro. Retorna false se a janela está
+    // minimizada: nesse caso não há quadro a desenhar nem endFrame() a chamar.
+    bool beginFrame(double seconds);
+    void endFrame(); // render() seguido de present()
+    void render();
+    void present();
+    void hide();
+
+    GLFWwindow* handle() const { return m_window; }
+
+private:
+    void shutdown();
+    GLFWwindow* m_window = nullptr;
+};
+
+} // namespace fasor::ui
