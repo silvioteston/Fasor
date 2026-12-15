@@ -51,6 +51,7 @@ add_library(fasor_nucleo STATIC
     src/app/Format.cpp
     src/app/MeterService.cpp
     src/app/Paths.cpp
+    src/app/Report.cpp
     src/app/Version.cpp
     src/consumo/ConsumptionLog.cpp
     src/consumo/LocalTime.cpp

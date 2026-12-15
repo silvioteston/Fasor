@@ -1,6 +1,7 @@
 #include "app/MeterService.h"
 
 #include "app/Paths.h"
+#include "app/Report.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,10 +21,14 @@ MeterSnapshot Meter::snapshot() const {
     return s;
 }
 
+void Meter::keepFresh() const {
+    if (worker) worker->keepFresh(kFreshAge);
+}
+
 std::optional<Closing> Meter::liveClosing(const Month& month) const {
     const auto s = snapshot();
-    const auto maxAge = std::chrono::seconds(std::max(30, config.intervalS * 2));
-    if (s.state != MeterState::Online || !s.last || std::chrono::steady_clock::now() - s.lastAt > maxAge) return std::nullopt;
+    // O dobro do que as telas mantêm com keepFresh: dá tempo de a leitura adiantada chegar.
+    if (s.state != MeterState::Online || !s.last || std::chrono::steady_clock::now() - s.lastAt > 2 * kFreshAge) return std::nullopt;
     if (map->indexOf(kEnergies[kActiveEnergy].id) < 0) return std::nullopt;
 
     Closing c;
@@ -234,20 +239,11 @@ MonthlySummary MeterService::summary(const Month& month) const {
     s.month = month;
     for (const auto& m : m_meters) {
         const Closing* c = m.log.find(month);
-        s.rows.push_back({&m, c, kNoValue});
+        s.rows.push_back({&m, c});
         s.missing += !c;
-        if (!m.config.apportion) continue;
-        const double value = c ? c->consumption[kActiveEnergy] : kNoValue;
-        if (std::isnan(value)) {
-            ++s.pending;
-        } else {
-            s.total += value;
-            s.unsure += c->minimum || c->months > 1;
-        }
+        if (c && std::isnan(c->consumption[kActiveEnergy])) ++s.first;
+        else if (c) s.unsure += c->minimum || c->months > 1;
     }
-    for (auto& row : s.rows)
-        if (row.meter->config.apportion && row.closing && s.total > 0)
-            row.share = row.closing->consumption[kActiveEnergy] / s.total * 100;
     return s;
 }
 
@@ -287,7 +283,7 @@ std::string MeterService::exportMonth(const Month& month, std::filesystem::path&
     };
     const auto s = summary(month);
     std::string out = "\xEF\xBB\xBF" "ano;mes;campus;medidor;local;modelo;data_anterior;leitura_anterior;data_leitura;leitura;"
-                      "dias;fator;fator_origem;consumo_kwh;media_diaria_kwh;no_rateio;participacao_pct;origem;situacao;observacao\r\n";
+                      "dias;fator;fator_origem;consumo_kwh;media_diaria_kwh;origem;situacao;observacao\r\n";
     for (const auto& row : s.rows) {
         const auto& config = row.meter->config;
         const Closing* c = row.closing;
@@ -299,7 +295,6 @@ std::string MeterService::exportMonth(const Month& month, std::filesystem::path&
                (c ? formatDateTime(c->at) + ';' + plainNumber(c->raw[kActiveEnergy]) : ";") + ';' +
                (c && c->months ? plainNumber(c->days, 1) : "") + ';' + (c ? plainNumber(c->factor, 9) + ';' + factorSourceName(c->factorSource) : ";") + ';' +
                (c ? plainNumber(c->consumption[kActiveEnergy], 3) + ';' + plainNumber(c->dailyAverage(), 3) : ";") + ';' +
-               (config.apportion ? "sim" : "nao") + ';' + plainNumber(row.share, 4) + ';' +
                (c ? (c->manual ? "manual" : "modbus") : "") + ';' + quoted(c ? c->status() : "Falta registrar") + ';' +
                quoted(c ? c->note : "") + "\r\n";
     }
@@ -313,6 +308,22 @@ std::string MeterService::exportMonth(const Month& month, std::filesystem::path&
     stream << out;
     stream.flush();
     return stream ? "" : "Não foi possível gravar " + toUtf8(file.filename()) + ". Se está aberto no Excel, feche e tente de novo";
+}
+
+std::string MeterService::writeReport(int id, const Month& month, std::filesystem::path& file) const {
+    std::vector<const Meter*> meters;
+    for (const auto& m : m_meters) if (!id || m.id == id) meters.push_back(&m);
+    if (meters.empty()) return "Medidor não encontrado";
+    char name[32];
+    std::snprintf(name, sizeof(name), "%04d-%02d", month.year, month.month);
+    const auto folder = consumptionDir() / "relatorios";
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    file = folder / fromUtf8(name + (id ? " " + fileNameFor(meters.front()->config.name) : std::string()) + ".html");
+    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+    stream << monthlyReport(meters, month, !id, toLocal(std::chrono::system_clock::now()));
+    stream.flush();
+    return stream ? "" : "Não foi possível gravar o relatório em consumo/relatorios";
 }
 
 } // namespace fasor

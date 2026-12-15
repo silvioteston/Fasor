@@ -30,8 +30,7 @@ struct MeterConfig {
     std::string system = kLowVoltageSystems[0];
     double referenceV = 13800.0; // fase-fase, só em média tensão
     VoltageKind voltageKind = VoltageKind::PhaseNeutral;
-    int intervalS = 1;
-    bool apportion = true; // entra no rateio do fechamento mensal
+    int intervalS = 10; // 1 s a 1 h
 
     bool operator==(const MeterConfig&) const = default;
 };

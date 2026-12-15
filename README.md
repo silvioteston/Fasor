@@ -15,12 +15,15 @@ O Fasor só lê: nunca grava no medidor. Requer OpenGL 3.0.
 A RTC e a RTP são as programadas no próprio medidor. As do cadastro só valem se ele não tiver nada programado, e nesse
 caso o app avisa.
 
+O intervalo entre leituras vai de 1 segundo a 1 hora, e o padrão é 10 segundos. Com um medidor aberto em detalhe, ou
+no fechamento mensal, o Fasor lê no mínimo a cada 30 segundos.
+
 ### Medidores
 
 | Medidor | Situação |
 | --- | --- |
 | CCK7550 | Lido em medidor real |
-| CCK7200 | Mesmo mapa do CCK7550, ainda não testado |
+| CCK7200 | Lido em medidor real |
 | Kron Konect e Konect RW | Mapa feito pelo manual, ainda não testado |
 | Kron Mult-K | Idem. Só tem RS-485: precisa de um conversor de Modbus TCP para RTU |
 | Embrasul MD30, MD50, MD4040, MD4060, CM4040, TR4020 | Idem. Alguns firmwares só respondem em RTU sobre UDP e não funcionam direto |
@@ -32,7 +35,10 @@ Antes de usar o consumo de um modelo não testado, compare as tensões, as corre
 1. Uma vez por mês, abra **Fechamento mensal** e clique em **Registrar todos online**. A primeira leitura de cada
    medidor é o ponto de partida; o consumo aparece a partir da segunda.
 2. Quem não respondeu, ou teve algo fora do normal, fica listado. Clique no medidor para conferir ou digitar a leitura.
-3. **Exportar CSV** grava o mês com todos os medidores e o percentual de cada um no rateio.
+3. **Relatório** abre no navegador um resumo do mês e uma folha A4 por medidor, com as leituras, o consumo, o gráfico
+   dos últimos 12 meses e a versão do Fasor. Dali dá para imprimir ou salvar em PDF. Na aba **Consumo** do medidor, cada
+   mês tem o seu. Os arquivos ficam em `consumo/relatorios`.
+4. **Exportar CSV** grava o mês com todos os medidores.
 
 O histórico de cada medidor fica em `consumo/<medidor>.csv` e abre no Excel. Antes de cada alteração, o Fasor guarda
 uma cópia em `consumo/copias`. Feche o arquivo no Excel antes de registrar.

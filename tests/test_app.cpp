@@ -1,6 +1,8 @@
 #include "app/Config.h"
 #include "app/Format.h"
 #include "app/MeterService.h"
+#include "app/Paths.h"
+#include "app/Version.h"
 
 #include <doctest/doctest.h>
 
@@ -77,6 +79,12 @@ TEST_CASE("validação do cadastro") {
     for (const char* field : {"nome", "host", "porta", "unit", "intervalo_s", "rtc", "sistema", "modelo"})
         CHECK_MESSAGE(errors.count(field) == 1, field);
 
+    for (const auto& [seconds, valid] : {std::pair(1, true), std::pair(3600, true), std::pair(3601, false)}) {
+        m = sample();
+        m.intervalS = seconds;
+        CHECK(validate(m).empty() == valid);
+    }
+
     m = sample();
     m.system = kMediumVoltage;
     m.referenceV = 13800;
@@ -92,11 +100,14 @@ TEST_CASE("configuração gravada volta igual") {
     mt.system = kMediumVoltage;
     mt.referenceV = 13800.5;
     mt.voltageKind = VoltageKind::PhaseNeutral;
-    mt.apportion = false;
     const std::vector<MeterConfig> meters{sample(), mt};
     saveConfig(dir.path / "fasor.yaml", meters);
     CHECK(loadConfig(dir.path / "fasor.yaml") == meters);
     CHECK(!fs::exists(dir.path / "fasor.yaml.tmp"));
+    // Arquivo de uma versão anterior: o campo "rateio" não existe mais e o intervalo tem padrão.
+    dir.write("versao: 1\nmedidores: [ { nome: A, host: h, mapa: cck, modelo: X, rateio: false } ]");
+    REQUIRE(loadConfig(dir.path / "fasor.yaml").size() == 1);
+    CHECK(loadConfig(dir.path / "fasor.yaml")[0].intervalS == 10);
     saveConfig(dir.path / "fasor.yaml", {}); // substitui um arquivo existente
     CHECK(loadConfig(dir.path / "fasor.yaml").empty());
 }
@@ -229,41 +240,62 @@ TEST_CASE("histórico de consumo acompanha o nome do medidor") {
     CHECK(service.find(b)->config.name == "Novo");
 }
 
-TEST_CASE("resumo mensal, rateio e exportação") {
+TEST_CASE("resumo mensal e exportação") {
     TempDir dir;
     std::map<std::string, std::string> errors;
     MeterService service(dir.path);
-    const auto add = [&](const char* name, bool apportion) {
+    const auto add = [&](const char* name) {
         auto m = sample();
         m.name = name;
-        m.apportion = apportion;
         return service.save(0, m, errors);
     };
-    const int general = add("0 Geral", false), a = add("A", true), b = add("B", true);
-    add("C", true);
-    for (const auto& [id, first, second] : {std::tuple(general, 0.0, 1000.0), std::tuple(a, 100.0, 400.0), std::tuple(b, 50.0, 150.0)}) {
+    const int a = add("A"), b = add("B");
+    add("C");
+    for (const auto& [id, first, second] : {std::tuple(a, 100.0, 400.0), std::tuple(b, 50.0, 150.0)}) {
         CHECK(service.putClosing(id, closingAt({2025, 10}, "31/10/2025", first)).empty());
         CHECK(service.putClosing(id, closingAt({2025, 11}, "30/11/2025", second)).empty());
     }
     const auto s = service.summary({2025, 11});
-    REQUIRE(s.rows.size() == 4);
-    CHECK(s.total == 400);
+    REQUIRE(s.rows.size() == 3);
     CHECK(s.missing == 1);
-    CHECK(s.pending == 1);
-    CHECK(std::isnan(s.rows[0].share)); // o geral não entra no rateio
-    CHECK(s.rows[1].share == 75);
-    CHECK(s.rows[2].share == 25);
-    CHECK(s.rows[3].closing == nullptr);
+    CHECK(s.first == 0);
+    CHECK(s.rows[0].closing->consumption[kActiveEnergy] == 300);
+    CHECK(s.rows[2].closing == nullptr);
 
     fs::path file;
     CHECK(service.exportMonth({2025, 11}, file).empty());
     std::ifstream in(file, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    CHECK(text.find("31/10/2025 00:00:00;100;30/11/2025 00:00:00;400;30;1;cadastro;300;10;sim;75;manual;\"Normal\"") != std::string::npos);
+    CHECK(text.find("31/10/2025 00:00:00;100;30/11/2025 00:00:00;400;30;1;cadastro;300;10;manual;\"Normal\"") != std::string::npos);
     CHECK(text.find("Falta registrar") != std::string::npos);
 
+    const auto read = [](const fs::path& path) {
+        std::ifstream stream(path, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    };
+    const auto count = [](const std::string& all, const std::string& part) {
+        int n = 0;
+        for (size_t at = all.find(part); at != std::string::npos; at = all.find(part, at + 1)) ++n;
+        return n;
+    };
+    CHECK(service.writeReport(0, {2025, 11}, file).empty());
+    CHECK(toUtf8(file.filename()) == "2025-11.html");
+    std::string html = read(file);
+    CHECK(count(html, "<section") == 3); // resumo, A e B; C não tem leitura
+    CHECK(html.find("300,00 kWh") != std::string::npos);
+    CHECK(html.find("Falta registrar") != std::string::npos);
+    CHECK(html.find("Gerado pelo Fasor " + appVersion()) != std::string::npos);
+
+    auto odd = service.find(a)->config;
+    odd.name = "A <b>&\"";
+    CHECK(service.save(a, odd, errors) == a);
+    CHECK(service.writeReport(a, {2025, 11}, file).empty());
+    html = read(file);
+    CHECK(count(html, "<section") == 1);
+    CHECK(html.find("<h1>A &lt;b&gt;&amp;&quot;</h1>") != std::string::npos);
+
     CHECK(!service.eraseClosing(a, {2025, 10}).size());
-    CHECK(service.summary({2025, 11}).pending == 2);
+    CHECK(service.summary({2025, 11}).first == 1);
 }
 
 TEST_CASE("fator de energia segue a escala do mapa") {

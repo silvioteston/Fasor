@@ -17,6 +17,15 @@ MeterSnapshot MeterWorker::snapshot() const {
     return m_snapshot;
 }
 
+void MeterWorker::keepFresh(std::chrono::milliseconds maxAge) {
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_refresh || m_snapshot.state != MeterState::Online || Clock::now() - m_snapshot.lastAt <= maxAge) return;
+        m_refresh = true;
+    }
+    m_wake.notify_one();
+}
+
 void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) {
     // Com o medidor fora, insiste no mínimo a cada 30 s, sem martelar a rede.
     const std::chrono::milliseconds retry = std::clamp<std::chrono::milliseconds>(interval, 5s, 30s);
@@ -47,7 +56,8 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
             m_snapshot.message = m_reader.lastError();
             next = now + retry;
         }
-        m_wake.wait_until(lock, stop, next, [] { return false; });
+        if (m_wake.wait_until(lock, stop, next, [this] { return m_refresh; })) next = Clock::now();
+        m_refresh = false;
     }
     m_finished = true;
 }

@@ -64,6 +64,7 @@ std::string ratioText(const char* name, const TransformerRatio* ratio, const std
 } // namespace
 
 void App::drawDetail(const Meter& meter) {
+    meter.keepFresh();
     const auto& c = meter.config;
     const auto s = meter.snapshot();
     const float right = ImGui::GetContentRegionMax().x;

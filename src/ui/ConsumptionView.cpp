@@ -116,13 +116,14 @@ void App::drawConsumption(const Meter& meter) {
     ImGui::Spacing();
 
     std::optional<Month> clicked; // abre depois do laço, porque abrir relê o histórico
-    if (ImGui::BeginTable("leituras", 8, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX)) {
+    if (ImGui::BeginTable("leituras", 9, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX)) {
         ImGui::TableSetupColumn("Mês", ImGuiTableColumnFlags_WidthFixed, px(90));
         ImGui::TableSetupColumn("Data da leitura", ImGuiTableColumnFlags_WidthFixed, px(140));
         const char* numeric[] = {"Leitura do medidor", "Fator", "Consumo", "Dias", "Média por dia"};
         const float widths[] = {135, 55, 125, 45, 100};
         for (int i = 0; i < 5; ++i) ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed, px(widths[i]));
         ImGui::TableSetupColumn("Situação", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("##relatorio", ImGuiTableColumnFlags_WidthFixed, px(75));
         ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
         for (int i = 0; i < 8; ++i) {
             ImGui::TableSetColumnIndex(i);
@@ -136,7 +137,7 @@ void App::drawConsumption(const Meter& meter) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(c.month.month);
-            if (ImGui::Selectable("##linha", false, ImGuiSelectableFlags_SpanAllColumns)) clicked = c.month;
+            if (ImGui::Selectable("##linha", false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) clicked = c.month;
             if (ImGui::IsItemHovered() && !c.note.empty()) ImGui::SetTooltip("%s", c.note.c_str());
             ImGui::PopID();
             ImGui::SameLine(0, 0);
@@ -162,10 +163,19 @@ void App::drawConsumption(const Meter& meter) {
             ImGui::TextUnformatted(status.c_str());
             ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", status.c_str());
+            ImGui::TableNextColumn();
+            ImGui::PushID(c.month.month);
+            if (ImGui::SmallButton("Relatório")) {
+                std::filesystem::path file;
+                m_reportError = m_service->writeReport(meter.id, c.month, file);
+                if (m_reportError.empty()) openWithSystem(file);
+            }
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }
-    mutedText("Clique em uma leitura para corrigir ou excluir.");
+    if (!m_reportError.empty()) coloredWrapped(color::bad, m_reportError + ".");
+    mutedText("Clique em uma leitura para corrigir ou excluir. Relatório abre no navegador, para imprimir ou salvar em PDF.");
     ImGui::EndChild();
     if (clicked) openClosing(meter, *clicked);
 }

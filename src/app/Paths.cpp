@@ -37,10 +37,14 @@ std::filesystem::path fromUtf8(const std::string& text) {
 void openFolder(const std::filesystem::path& folder) {
     std::error_code ec;
     std::filesystem::create_directories(folder, ec);
+    openWithSystem(folder);
+}
+
+void openWithSystem(const std::filesystem::path& path) {
 #ifdef _WIN32
-    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #else
-    std::string command = "xdg-open", target = folder.string();
+    std::string command = "xdg-open", target = path.string();
     char* arguments[] = {command.data(), target.data(), nullptr};
     pid_t child = 0;
     if (posix_spawnp(&child, "xdg-open", nullptr, nullptr, arguments, environ) == 0)

@@ -3,7 +3,7 @@
 Aplicativo portátil para Windows e Linux que lê multimedidores de energia via Modbus TCP.
 Sem instalador: o usuário extrai a pasta, abre o executável e usa.
 
-O uso principal é registrar o consumo mensal de cada medidor, para rateio.
+O uso principal é registrar o consumo mensal de cada medidor. Não há rateio entre eles.
 
 ```
 fasor/
@@ -14,7 +14,8 @@ fasor/
 ├── consumo/
 │   ├── <medidor>.csv          consumo mensal, um arquivo por medidor
 │   ├── copias/                cópia automática antes de cada alteração
-│   └── fechamentos/2026-11.csv   todos os medidores de um mês, quando exportado
+│   ├── fechamentos/2026-11.csv   todos os medidores de um mês, quando exportado
+│   └── relatorios/2026-11.html   relatório para imprimir
 └── dados/
     └── <medidor>/2026-12-15.csv
 ```
@@ -33,7 +34,7 @@ fasor/
 
 ### Cadastro
 - Nome, campus, local, modelo, IP ou nome do host, porta, unit ID, RTC, RTP, tensão nominal
-  e intervalo de leitura.
+  e intervalo de leitura (1 s a 1 h; padrão: 10 s).
 - RTC e RTP são lidas do medidor. As do cadastro só valem se ele não tiver nada programado, com aviso.
 - Tipo de tensão lida: fase-neutro (padrão) ou fase-fase.
 - Ao salvar, tenta comunicar e mostra o resultado: online, sem resposta ou erro Modbus.
@@ -55,8 +56,9 @@ fasor/
 - A leitura pode ser do medidor ou digitada, e pode ser corrigida ou excluída.
 - Mês de referência: até o dia 15, sugere o mês anterior; depois, o corrente. O usuário pode mudar.
 - Gráfico por mês, com o ano anterior ao lado.
-- Fechamento mensal: todos os medidores, com o percentual de cada um no rateio, registro em lote e exportação.
-  O que gera aviso fica fora do lote, para ser conferido. Medidor geral pode ficar fora do rateio.
+- Fechamento mensal: todos os medidores, com registro em lote e exportação. O que gera aviso fica fora do lote,
+  para ser conferido.
+- Relatório mensal em HTML, aberto no navegador para imprimir ou salvar em PDF: resumo e uma folha A4 por medidor.
 
 ### Datalog
 - Liga e desliga por medidor, com intervalo próprio (padrão: 10 s).
@@ -88,7 +90,7 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 
 1. Leitura do CCK, simulador de medidor e testes
 2. Cadastro, lista e detalhe
-3. Consumo mensal e rateio
+3. Consumo mensal
 4. Alertas PRODIST
 5. Datalog
 6. Gráficos ao vivo e do datalog

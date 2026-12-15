@@ -15,6 +15,9 @@ struct MapEntry {
     std::shared_ptr<const RegisterMap> map;
 };
 
+// Idade máxima da leitura enquanto o medidor está em detalhe ou no fechamento, mesmo com intervalo maior
+inline constexpr std::chrono::seconds kFreshAge{30};
+
 struct Meter {
     int id = 0; // estável enquanto o programa está aberto
     MeterConfig config;
@@ -24,6 +27,8 @@ struct Meter {
     std::string logError;                   // por que o histórico não pôde ser lido, ou vazio
 
     MeterSnapshot snapshot() const;
+    // Chamar a cada quadro nas telas que mostram ou registram a leitura atual.
+    void keepFresh() const;
     // Leitura atual dos acumuladores, pronta para fechar o mês. Vazio se o medidor não está online.
     std::optional<Closing> liveClosing(const Month& month) const;
     // Parte da RTC e da RTP que ainda falta aplicar à energia do medidor: 1 se ela já vem no primário.
@@ -35,16 +40,14 @@ struct Meter {
 struct MonthlyRow {
     const Meter* meter = nullptr;
     const Closing* closing = nullptr; // nulo se falta registrar
-    double share = kNoValue;          // participação no rateio, em %; NaN se não participa
 };
 
 struct MonthlySummary {
     Month month;
     std::vector<MonthlyRow> rows; // na ordem dos medidores
-    double total = 0;             // kWh dos medidores que entram no rateio
     int missing = 0;              // sem leitura no mês
-    int pending = 0;              // entram no rateio, mas sem consumo calculado
-    int unsure = 0;               // entram no rateio com consumo mínimo ou de vários meses
+    int first = 0;                // com leitura, mas sem consumo: é a primeira
+    int unsure = 0;               // com consumo mínimo ou de vários meses
 };
 
 struct BatchResult {
@@ -83,6 +86,8 @@ public:
     BatchResult registerAll(const Month& month);
     // Grava consumo/fechamentos/AAAA-MM.csv com todos os medidores.
     std::string exportMonth(const Month& month, std::filesystem::path& file) const;
+    // Grava o relatório para impressão em consumo/relatorios. id = 0: todos os medidores, com a folha de resumo.
+    std::string writeReport(int id, const Month& month, std::filesystem::path& file) const;
 
 private:
     void loadMaps();

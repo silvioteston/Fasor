@@ -164,13 +164,7 @@ void App::drawForm() {
         f.text("IP", "host", c.host);
         f.integer("Porta", "porta", c.port);
         f.integer("Unit ID", "unit", c.unit);
-        f.integer("Intervalo (s)", "intervalo_s", c.intervalS, "Tempo entre leituras");
-        ImGui::EndTable();
-    }
-    if (section("Consumo mensal")) {
-        f.begin("Rateio");
-        ImGui::Checkbox("Entra no rateio", &c.apportion);
-        f.end("rateio", "Desmarque o medidor geral");
+        f.integer("Intervalo (s)", "intervalo_s", c.intervalS, "De 1 a 3600 (1 hora)");
         ImGui::EndTable();
     }
     if (columns) ImGui::EndTable();

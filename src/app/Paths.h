@@ -11,7 +11,8 @@ std::filesystem::path executableDir();
 std::string toUtf8(const std::filesystem::path& path);
 std::filesystem::path fromUtf8(const std::string& text);
 
-// Abre a pasta no gerenciador de arquivos do sistema.
-void openFolder(const std::filesystem::path& folder);
+// Abre com o programa padrão do sistema: pasta no gerenciador de arquivos, HTML no navegador.
+void openWithSystem(const std::filesystem::path& target);
+void openFolder(const std::filesystem::path& folder); // cria antes, se não existir
 
 } // namespace fasor

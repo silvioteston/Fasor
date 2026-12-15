@@ -72,6 +72,7 @@ private:
     ClosingForm m_closing;
     std::string m_removalError;
     int m_year = 0;    // ano do gráfico de consumo
+    std::string m_reportError;
     int m_energy = 0;  // índice em kEnergies
     Month m_month;     // mês da tela de fechamento
     std::string m_monthlyMessage;

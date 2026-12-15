@@ -31,6 +31,10 @@ public:
 
     MeterSnapshot snapshot() const;
 
+    // Adianta a próxima leitura se a última tiver mais que maxAge. Pode ser chamada a cada quadro da
+    // interface. Só vale com o medidor online: fora do ar, quem decide quando insistir é a própria thread.
+    void keepFresh(std::chrono::milliseconds maxAge);
+
     // O destrutor espera a leitura em curso, que pode levar até o timeout. Para não travar
     // a interface, chame stop() e destrua só quando finished() for verdadeiro.
     void stop() { m_thread.request_stop(); }
@@ -43,6 +47,7 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable_any m_wake;
     MeterSnapshot m_snapshot;
+    bool m_refresh = false;
     std::atomic<bool> m_finished = false;
     std::jthread m_thread; // por último: para antes de os outros membros serem destruídos
 };

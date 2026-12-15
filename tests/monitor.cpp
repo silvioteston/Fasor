@@ -1,5 +1,5 @@
 // Auxiliar do test_simulador.py: imprime as mudanças de estado de um MeterWorker.
-//   fasor-monitor MAPA PORTA INTERVALO_MS DURACAO_S
+//   fasor-monitor MAPA PORTA INTERVALO_MS DURACAO_S [IDADE_MAXIMA_MS]
 
 #include "medidor/MeterWorker.h"
 
@@ -9,7 +9,7 @@
 using namespace fasor;
 
 int main(int argc, char** argv) {
-    if (argc != 5) return 1;
+    if (argc != 5 && argc != 6) return 1;
     const auto map = std::make_shared<const RegisterMap>(RegisterMap::load(argv[1]));
     MeterConnection connection;
     connection.host = "127.0.0.1";
@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
     std::chrono::steady_clock::time_point last;
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(std::atoi(argv[4]));
     while (std::chrono::steady_clock::now() < end) {
+        if (argc == 6) worker.keepFresh(std::chrono::milliseconds(std::atoi(argv[5])));
         const auto s = worker.snapshot();
         if (static_cast<int>(s.state) != previous) {
             previous = static_cast<int>(s.state);

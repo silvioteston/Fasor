@@ -129,8 +129,8 @@ class TesteSimulador(unittest.TestCase):
         # O Windows insiste por cerca de 2 s antes de informar a recusa, e o timeout vence antes.
         self.assertRegex(erro, "recusada|Sem resposta")
 
-    def monitorar(self, porta, intervalo_ms, duracao_s):
-        return subprocess.Popen([MONITOR, str(MAPA), str(porta), str(intervalo_ms), str(duracao_s)],
+    def monitorar(self, porta, intervalo_ms, duracao_s, *extra):
+        return subprocess.Popen([MONITOR, str(MAPA), str(porta), str(intervalo_ms), str(duracao_s), *extra],
                                 stdout=subprocess.PIPE, text=True)
 
     def test_monitor_mantem_o_ritmo(self):
@@ -138,6 +138,13 @@ class TesteSimulador(unittest.TestCase):
             saida = self.monitorar(sim.porta, 100, 3).communicate(timeout=20)[0].split("\n")
         self.assertEqual(saida[:2], ["conectando", "online"])
         self.assertAlmostEqual(int(saida[2].split()[1]), 30, delta=3)
+
+    def test_monitor_adianta_a_leitura_quando_a_tela_pede(self):
+        with Simulador() as sim:
+            sem = self.monitorar(sim.porta, 3600_000, 2).communicate(timeout=20)[0].split("\n")
+            com = self.monitorar(sim.porta, 3600_000, 2, "200").communicate(timeout=20)[0].split("\n")
+        self.assertEqual(sem[2], "leituras 1")
+        self.assertAlmostEqual(int(com[2].split()[1]), 10, delta=3)
 
     def test_monitor_percebe_queda_e_volta(self):
         with Simulador() as sim:

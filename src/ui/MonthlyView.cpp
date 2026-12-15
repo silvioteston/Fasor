@@ -1,4 +1,4 @@
-// Fechamento mensal: todos os medidores de um mês, com o rateio
+// Fechamento mensal: todos os medidores de um mês
 
 #include "app/Format.h"
 #include "app/Paths.h"
@@ -39,6 +39,7 @@ void App::drawReminder() {
 }
 
 void App::drawMonthly() {
+    for (const auto& m : m_service->meters()) m.keepFresh();
     const auto now = toLocal(std::chrono::system_clock::now());
     if (!m_month.year) m_month = closingMonth(now);
     const Month latest = monthOf(now);
@@ -73,6 +74,17 @@ void App::drawMonthly() {
     if (!canRead && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Para meses passados, clique no medidor e digite a leitura");
     ImGui::SameLine();
+    if (button("Relatório")) {
+        std::filesystem::path file;
+        m_monthlyMessage = m_service->writeReport(0, m_month, file);
+        m_monthlyFailed = !m_monthlyMessage.empty();
+        if (!m_monthlyFailed) {
+            openWithSystem(file);
+            m_monthlyMessage = "Aberto no navegador e gravado em consumo/relatorios/" + toUtf8(file.filename()) + ".";
+        }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Resumo e uma folha por medidor, para imprimir ou salvar em PDF");
+    ImGui::SameLine();
     if (button("Exportar CSV")) {
         std::filesystem::path file;
         m_monthlyMessage = m_service->exportMonth(m_month, file);
@@ -90,29 +102,27 @@ void App::drawMonthly() {
 
     const auto s = m_service->summary(m_month);
     ImGui::Spacing();
-    ImGui::TextUnformatted(("Total do rateio: " + formatNumber(s.total, 2) + " kWh").c_str());
-    if (s.pending || s.unsure) {
-        std::string text;
-        if (s.pending) text = "Total incompleto: " + std::to_string(s.pending) + (s.pending == 1 ? " medidor do rateio está" : " medidores do rateio estão") + " sem consumo neste mês. ";
-        if (s.unsure) text += std::to_string(s.unsure) + (s.unsure == 1 ? " medidor tem" : " medidores têm") + " reset ou meses acumulados.";
-        ImGui::SameLine(0, px(16));
-        ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
-        ImGui::TextUnformatted(text.c_str());
-        ImGui::PopStyleColor();
-    }
+    const auto count = [](int n, const char* one, const char* many) { return std::to_string(n) + (n == 1 ? one : many); };
+    std::vector<std::string> notes;
+    if (s.missing) notes.push_back(count(s.missing, " medidor sem leitura", " medidores sem leitura"));
+    if (s.first) notes.push_back(count(s.first, " na primeira leitura, sem consumo", " na primeira leitura, sem consumo"));
+    if (s.unsure) notes.push_back(count(s.unsure, " com reset ou meses acumulados", " com reset ou meses acumulados"));
+    ImGui::PushStyleColor(ImGuiCol_Text, s.missing || s.unsure ? color::warning : color::muted);
+    ImGui::TextUnformatted((notes.empty() ? "Todos os medidores têm leitura neste mês." : joined(notes, "; ") + ".").c_str());
+    ImGui::PopStyleColor();
 
-    if (!ImGui::BeginTable("fechamento", 7, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_PadOuterX)) return;
+    if (!ImGui::BeginTable("fechamento", 6, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY | ImGuiTableFlags_PadOuterX)) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Medidor", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-    const char* numeric[] = {"Anterior", "Leitura", "Dias", "Consumo", "Rateio"};
-    const float widths[] = {105, 105, 45, 120, 70};
-    for (int i = 0; i < 5; ++i) ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed, px(widths[i]));
+    const char* numeric[] = {"Anterior", "Leitura", "Dias", "Consumo"};
+    const float widths[] = {105, 105, 45, 120};
+    for (int i = 0; i < 4; ++i) ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed, px(widths[i]));
     ImGui::TableSetupColumn("Situação", ImGuiTableColumnFlags_WidthStretch, 1.0f);
     ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 6; ++i) {
         ImGui::TableSetColumnIndex(i);
         ImGui::PushStyleColor(ImGuiCol_Text, color::muted);
-        if (i == 0 || i == 6) ImGui::TextUnformatted(ImGui::TableGetColumnName(i));
+        if (i == 0 || i == 5) ImGui::TextUnformatted(ImGui::TableGetColumnName(i));
         else rightText(ImGui::TableGetColumnName(i));
         ImGui::PopStyleColor();
     }
@@ -156,8 +166,6 @@ void App::drawMonthly() {
         ImGui::TableNextColumn();
         const double consumption = c ? c->consumption[kActiveEnergy] : kNoValue;
         rightText(std::isnan(consumption) ? "--" : (formatNumber(consumption, 2) + " kWh").c_str());
-        ImGui::TableNextColumn();
-        rightText(!m.config.apportion ? "fora" : std::isnan(row.share) ? "--" : (formatNumber(row.share, 2) + " %").c_str());
         ImGui::TableNextColumn();
         const bool attention = !c || !m.logError.empty() || c->minimum || c->months > 1 || c->editedOutside;
         const std::string status = !m.logError.empty() ? "Erro no CSV" : !c ? "Falta registrar" : c->editedOutside ? "CSV alterado: recalculado" : c->status();

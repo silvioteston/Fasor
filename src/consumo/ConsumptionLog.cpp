@@ -421,7 +421,7 @@ std::optional<double> parseBrazilianNumber(const std::string& input) {
         }
         text = clean + '.' + text.substr(comma + 1);
     } else if (const auto dot = text.find('.'); dot != std::string::npos) {
-        // "7.085" pode ser 7085 ou 7,085. Em rateio, é melhor perguntar do que adivinhar.
+        // "7.085" pode ser 7085 ou 7,085. Como vira cobrança, é melhor perguntar do que adivinhar.
         if (text.size() - dot - 1 == 3 || text.find('.', dot + 1) != std::string::npos) return std::nullopt;
     }
     double value = 0;

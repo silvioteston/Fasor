@@ -51,7 +51,6 @@ MeterConfig readMeter(const YAML::Node& node) {
     read(node, "sistema", m.system);
     read(node, "tensao_referencia", m.referenceV);
     read(node, "intervalo_s", m.intervalS);
-    read(node, "rateio", m.apportion);
     std::string kind = "fase-neutro";
     read(node, "tensao_lida", kind);
     if (kind == "fase-fase") m.voltageKind = VoltageKind::PhasePhase;
@@ -93,7 +92,7 @@ std::map<std::string, std::string> validate(const MeterConfig& m) {
     if (m.map.empty() || m.model.empty()) errors["modelo"] = "Escolha o modelo";
     if (m.port < 1 || m.port > 65535) errors["porta"] = "Use um valor de 1 a 65535";
     if (m.unit < 0 || m.unit > 255) errors["unit"] = "Use um valor de 0 a 255";
-    if (m.intervalS < 1 || m.intervalS > 3600) errors["intervalo_s"] = "Use um valor de 1 a 3600 s";
+    if (m.intervalS < 1 || m.intervalS > 3600) errors["intervalo_s"] = "Use de 1 a 3600 s (1 hora)";
     if (!parseRatio(m.rtc)) errors["rtc"] = "Use um número ou uma relação, como 200/5";
     if (!parseRatio(m.rtp)) errors["rtp"] = "Use um número ou uma relação, como 13800/115";
     if (m.system == kMediumVoltage) {
@@ -174,7 +173,6 @@ void saveConfig(const std::filesystem::path& file, const std::vector<MeterConfig
         if (m.system == kMediumVoltage) number("tensao_referencia", m.referenceV);
         text("tensao_lida", m.voltageKind == VoltageKind::PhasePhase ? "fase-fase" : "fase-neutro");
         number("intervalo_s", m.intervalS);
-        number("rateio", m.apportion);
         out << YAML::EndMap;
     }
     out << YAML::EndSeq << YAML::EndMap;
