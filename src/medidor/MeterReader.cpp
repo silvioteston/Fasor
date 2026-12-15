@@ -40,7 +40,12 @@ void MeterReader::refreshRatios() {
             m_nextRatios = now + 1min;
             return;
         }
-        if (st == NetStatus::Exception) break; // respondeu que não tem: insistir não adianta
+        if (st != NetStatus::Exception) continue;
+        if (m_client.lastException() > 3) { // ocupado, como o CCK quando lê a memória de massa
+            m_nextRatios = now + 3s;
+            return;
+        }
+        break; // respondeu que não tem: insistir não adianta
     }
     // Um medidor que não responde a estes endereços custa um timeout por tentativa: espaça até 10 min.
     if (!m_ratiosKnown) m_ratioFailures = std::min(m_ratioFailures + 1, 10);

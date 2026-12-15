@@ -100,8 +100,8 @@ private:
         int meterId = 0;
         std::unique_ptr<MemoryDownload> download;
         std::optional<Closing> counter; // acumulador lido junto com o relógio do medidor
-        bool stored = false;
-        std::string error, storeError;
+        bool resumed = false, stored = false;
+        std::string error, storeError, ratioWarning;
     };
 
     std::string write(const std::filesystem::path& folder, const std::string& name, const std::string& text, std::filesystem::path& file) const;

@@ -81,31 +81,39 @@ void print(const RegisterMap& map, const Reading& reading, bool csv) {
 // Acumulador do medidor, no primário, em um instante que a memória de massa ainda guarda
 int printMemory(const RegisterMap& map, MeterReader& reader, const MeterConnection& connection, uint16_t port, LocalTime at) {
     MemoryDownload download(connection.host, port, connection.unit, at);
-    std::optional<double> counter;
     std::string shown;
-    double factor = 1;
-    for (;;) {
-        const auto status = download.status();
-        if (!status.message.empty() && status.message != shown) std::fprintf(stderr, "%s\n", (shown = status.message).c_str());
-        if (status.readAt && !counter) {
-            Reading reading;
-            const int active = map.indexOf("kwh_pos");
-            if (active < 0 || reader.read(reading) != NetStatus::Ok) throw std::runtime_error("Sem o acumulador por Modbus. " + reader.lastError());
-            counter = reading.values[static_cast<size_t>(active)];
-            const auto& scale = map.parameters[static_cast<size_t>(active)].scale;
-            factor = (scale.rtc ? reading.rtc.value : 1) * (scale.rtp ? reading.rtp.value : 1);
-        }
-        if (!status.running) {
-            if (!status.result) return 2;
-            const auto& memory = *status.result;
-            std::printf("Relógio do medidor: %s, %+lld s em relação ao computador\n", formatDateTime(memory.clock).c_str(), static_cast<long long>(memory.clockError().count()));
-            std::printf("Energia ativa consumida agora: %.3f kWh\n", *counter);
-            std::printf("Energia ativa consumida em %s: %.3f kWh\n", formatDateTime(at).c_str(), *counter - memory.energySince(at) * factor);
-            if (const int missing = memory.missingSince(at)) std::printf("Intervalos sem registro: %d, em %s\n", missing, memory.missingText(at).c_str());
-            return 0;
-        }
+    auto status = download.status();
+    for (; status.running; status = download.status()) {
+        if (status.message != shown) std::fprintf(stderr, "%s\n", (shown = status.message).c_str());
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    if (!status.result) {
+        std::fprintf(stderr, "%s\n", status.message.c_str());
+        return 2;
+    }
+    const int active = map.indexOf("kwh_pos");
+    if (active < 0) throw std::runtime_error("O mapa não tem a energia ativa consumida");
+    Reading reading;
+    for (int attempt = 1;; ++attempt) { // logo depois da memória, o medidor pode recusar a leitura ou a RTC
+        const bool ok = reader.read(reading) == NetStatus::Ok;
+        const auto warning = ok ? ratioWarning(reading.rtc, reading.rtp) : "";
+        if (ok && warning.empty()) break;
+        if (attempt == 5 && !ok) throw std::runtime_error("Sem o acumulador por Modbus. " + reader.lastError());
+        if (attempt == 5) {
+            std::fprintf(stderr, "Aviso: %s\n", warning.c_str());
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(3));
+    }
+    const double counter = reading.values[static_cast<size_t>(active)];
+    const auto& scale = map.parameters[static_cast<size_t>(active)].scale;
+    const double factor = (scale.rtc ? reading.rtc.value : 1) * (scale.rtp ? reading.rtp.value : 1);
+    const auto& memory = *status.result;
+    std::printf("Relógio do medidor: %s, %+lld s em relação ao computador\n", formatDateTime(memory.clock).c_str(), static_cast<long long>(memory.clockError().count()));
+    std::printf("Energia ativa consumida agora: %.3f kWh\n", counter);
+    std::printf("Energia ativa consumida em %s: %.3f kWh\n", formatDateTime(at).c_str(), counter - memory.energySince(at) * factor);
+    if (const int missing = memory.missingSince(at)) std::printf("Intervalos sem registro: %d, em %s\n", missing, memory.missingText(at).c_str());
+    return 0;
 }
 
 } // namespace

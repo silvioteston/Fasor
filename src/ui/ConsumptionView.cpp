@@ -171,7 +171,7 @@ void App::drawConsumption(const Meter& meter) {
             if (!std::isnan(c.unbilled[energy])) status += ", " + formatNumber(c.unbilled[energy], 2) + " " + kind.unit + " na pausa";
             if (c.edit) status += ", editada";
             else if (c.typed()) status += ", digitada";
-            else if (c.origin == ReadingOrigin::Memory) status += ", da memória de massa";
+            else if (c.origin == ReadingOrigin::Memory) status += ", pela memória";
             if (c.factorSource == FactorSource::Typed || c.factorSource == FactorSource::Registry) status += std::string(", fator ") + (c.factorSource == FactorSource::Typed ? "digitado" : "do cadastro");
             const auto supplied = meter.suppliedWarning(c);
             if (!supplied.empty()) status = "Possível TC invertido. " + supplied;
@@ -288,22 +288,25 @@ void App::drawClosingForm() {
     ImGui::InputInt("##ano", &f.year, 0);
     ImGui::EndDisabled();
     const Month month{f.year, f.month};
-    const auto live = existing ? std::nullopt : meter->liveClosing();
-    if (!existing) {
+    const auto live = meter->liveClosing();
+    const bool hasMemory = meter->map && meter->map->memoryPort;
+    if (!existing || hasMemory) {
         ImGui::SameLine(0, px(24));
         const auto choice = [&](const char* label, ReadingOrigin origin) {
             const bool clicked = ImGui::RadioButton(label, f.origin == origin);
             if (clicked) f.origin = origin;
             return clicked;
         };
-        ImGui::BeginDisabled(!live && f.origin != ReadingOrigin::Modbus);
-        choice("Ler agora", ReadingOrigin::Modbus);
-        ImGui::EndDisabled();
-        if (meter->map && meter->map->memoryPort) {
+        if (!existing) {
+            ImGui::BeginDisabled(!live && f.origin != ReadingOrigin::Modbus);
+            choice("Ler agora", ReadingOrigin::Modbus);
+            ImGui::EndDisabled();
             ImGui::SameLine();
-            choice("Memória de massa", ReadingOrigin::Memory);
         }
-        ImGui::SameLine();
+        if (hasMemory) {
+            choice("Memória de massa", ReadingOrigin::Memory);
+            ImGui::SameLine();
+        }
         if (choice("Digitar", ReadingOrigin::Typed)) {
             f.origin = ReadingOrigin::Typed;
             if (live && f.raw[kActiveEnergy].empty()) // parte do valor lido

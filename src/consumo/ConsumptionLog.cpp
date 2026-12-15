@@ -264,7 +264,7 @@ ClosingCheck ConsumptionLog::check(const Closing& closing) const {
             r.errors.push_back(std::string(kEnergies[k].name) + ": a leitura não pode ser negativa");
 
     if (!r.previous && !opening)
-        r.errors.push_back(other ? "A data deve ser posterior à da abertura, " + formatDateTime(next->at) : "A primeira leitura é sempre uma abertura");
+        r.errors.push_back(other ? "A data deve ser posterior à da abertura, " + formatDateTime(next->at) + ". Para abrir em uma data anterior, clique na abertura e corrija" : "A primeira leitura é sempre uma abertura");
     if (opening && closing.restarted) r.errors.push_back("Reset ou troca não se aplica a uma abertura");
     if (r.previous) {
         const bool paused = r.previous->kind == ReadingKind::Pause;

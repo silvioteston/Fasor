@@ -15,7 +15,11 @@ public:
     NetStatus readRegisters(uint8_t function, uint8_t unit, uint16_t start,
                             uint16_t count, std::vector<uint8_t>& data);
 
+    // Código da última exceção Modbus: de 1 a 3, o medidor não atende a esse pedido; os demais podem ser passageiros.
+    uint8_t lastException() const { return m_exception; }
+
 private:
+    uint8_t m_exception = 0;
     uint16_t m_transaction = 0;
 };
 

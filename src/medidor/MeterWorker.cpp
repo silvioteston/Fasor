@@ -26,8 +26,17 @@ void MeterWorker::keepFresh(std::chrono::milliseconds maxAge) {
     m_wake.notify_one();
 }
 
+void MeterWorker::setPaused(bool paused) {
+    {
+        std::lock_guard lock(m_mutex);
+        m_paused = paused;
+    }
+    m_wake.notify_one();
+}
+
 void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) {
-    // Com o medidor fora, insiste no mínimo a cada 30 s, sem martelar a rede.
+    // Com o medidor fora, espaça as tentativas até 1 min: o CCK segura por minutos uma conexão que caiu sem
+    // ser encerrada, e nesse tempo recusa as novas.
     const std::chrono::milliseconds retry = std::clamp<std::chrono::milliseconds>(interval, 5s, 30s);
     int failures = 0;
     auto next = Clock::now();
@@ -47,7 +56,7 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
             failures = 0;
             m_snapshot.state = MeterState::ModbusError;
             m_snapshot.message = m_reader.lastError();
-            next = now + interval;
+            next = now + std::min<std::chrono::milliseconds>(interval, 5s); // pode ser passageiro: o CCK ocupado responde "falha interna"
         } else if (++failures == 1) {
             // A primeira leitura depois de conectar às vezes se perde: tenta de novo antes de avisar.
             next = now;
@@ -55,9 +64,15 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
         } else {
             m_snapshot.state = MeterState::Offline;
             m_snapshot.message = m_reader.lastError();
-            next = now + retry;
+            if (status == NetStatus::ConnectionLost && failures > 3)
+                m_snapshot.message += ". Outro programa pode estar usando o medidor, ou uma conexão anterior ainda não foi liberada: aguarde alguns minutos";
+            next = now + std::min<std::chrono::milliseconds>(retry * (1 << std::min(failures - 2, 4)), 1min);
         }
         if (m_wake.wait_until(lock, stop, next, [this] { return m_refresh; })) next = Clock::now();
+        if (m_paused) {
+            m_wake.wait(lock, stop, [this] { return !m_paused; });
+            next = Clock::now();
+        }
         m_refresh = false;
     }
     m_finished = true;

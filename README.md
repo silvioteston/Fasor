@@ -61,6 +61,9 @@ A leitura pode vir de três lugares, e o relatório informa qual:
   registrar: o Fasor informa se o relógio do medidor está errado e se há períodos sem registro.
 - **Digitar:** o valor anotado do visor.
 
+Alguns medidores, como o CCK7550, aceitam uma conexão Modbus por vez. Não leia o mesmo medidor em dois programas, e feche o Fasor
+antes de se desconectar da rede dele: senão, o medidor pode recusar conexões por alguns minutos.
+
 A memória de massa usa a porta 5003 do medidor. Se o acesso passa por um redirecionamento, informe a porta no cadastro.
 
 #### Pausar a cobrança
@@ -73,7 +76,8 @@ Um mês pode ter mais de um ciclo, como na troca de inquilino: cada um tem o seu
 
 #### Correções
 
-Ao corrigir ou excluir uma leitura, a anterior fica guardada e aparece quando você abre essa leitura.
+Clique em uma leitura para corrigir ou excluir. Nos CCK, a correção também pode vir da memória de massa: é como mudar a
+abertura para uma data anterior. A leitura anterior fica guardada e aparece quando você abre essa leitura.
 
 Uma leitura alterada depois do registro fica marcada como **editada**. No relatório, os valores que dependem dela levam um
 asterisco, e o rodapé informa a data da edição, o que mudou e a observação. Mudar só a observação não conta como edição.

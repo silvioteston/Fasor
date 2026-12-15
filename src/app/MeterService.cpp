@@ -17,7 +17,7 @@ namespace fasor {
 namespace {
 
 // Entre o tempo real e o acumulador passa pouco: o consumo desse tempo não é descontado.
-constexpr std::chrono::seconds kMemoryWait{20};
+constexpr std::chrono::seconds kMemoryWait{40};
 
 } // namespace
 
@@ -130,6 +130,7 @@ std::string MeterService::startMemory(int id, LocalTime from) {
     stopMemory();
     const Meter* meter = find(id);
     if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    if (meter->worker) meter->worker->setPaused(true);
     m_memory.meterId = id;
     m_memory.download = std::make_unique<MemoryDownload>(meter->config.host, static_cast<uint16_t>(meter->config.memoryPort),
                                                          static_cast<uint8_t>(meter->config.unit), from);
@@ -139,6 +140,7 @@ std::string MeterService::startMemory(int id, LocalTime from) {
 void MeterService::stopMemory() {
     std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
     if (m_memory.download) {
+        if (const Meter* meter = find(m_memory.meterId); meter && meter->worker) meter->worker->setPaused(false);
         m_memory.download->stop();
         m_stoppedDownloads.push_back(std::move(m_memory.download));
     }
@@ -156,15 +158,9 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
     out.message = status.message;
     if (status.total) out.progress = static_cast<float>(status.done) / static_cast<float>(status.total);
 
-    // O acumulador vem por Modbus, logo depois do tempo real: é dele que se desconta o consumo guardado.
-    if (status.readAt && !s.counter && s.error.empty()) {
-        const auto now = std::chrono::steady_clock::now();
-        const auto snapshot = meter->snapshot();
-        if (snapshot.state == MeterState::Online && snapshot.lastAt >= *status.readAt && snapshot.lastAt - *status.readAt < kMemoryWait) s.counter = meter->liveClosing();
-        else if (now - *status.readAt > kMemoryWait) s.error = "O medidor não respondeu por Modbus a tempo. Tente de novo";
-        else if (meter->worker) meter->worker->keepFresh(std::chrono::duration_cast<std::chrono::milliseconds>(now - *status.readAt));
-    }
     if (status.running) return out;
+    if (!s.resumed && meter->worker) meter->worker->setPaused(false);
+    s.resumed = true;
     if (!status.result) return out; // message traz o motivo
     if (!s.stored) {
         s.stored = true;
@@ -172,6 +168,17 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
             m_store.putMemory(s.meterId, status.result->intervals);
         } catch (const std::exception& e) {
             s.storeError = std::string("A memória de massa foi lida, mas não ficou guardada: ") + e.what();
+        }
+    }
+    // O acumulador vem por Modbus, logo depois do tempo real: é dele que se desconta o consumo guardado.
+    if (!s.counter && s.error.empty()) {
+        const auto snapshot = meter->snapshot();
+        const auto delay = snapshot.lastAt - status.result->readAt;
+        if (snapshot.state == MeterState::Online && delay >= delay.zero() && delay < kMemoryWait) {
+            s.counter = meter->liveClosing();
+            s.ratioWarning = ratioWarning(snapshot.last->rtc, snapshot.last->rtp);
+        } else if (std::chrono::steady_clock::now() - status.result->readAt > kMemoryWait) {
+            s.error = "O medidor não respondeu por Modbus a tempo. Tente de novo";
         }
     }
     out.message = s.error;
@@ -199,6 +206,7 @@ MemoryReading MeterService::memoryReading(LocalTime at) {
     }
     out.closing = c;
 
+    if (!s.ratioWarning.empty()) out.warnings.push_back(s.ratioWarning + ". Confira antes de registrar");
     if (!s.storeError.empty()) out.warnings.push_back(s.storeError);
     if (const auto error = memory.clockError(); std::chrono::abs(error) >= std::chrono::minutes(2))
         out.warnings.push_back("O relógio do medidor está " + std::to_string(std::lround(std::chrono::abs(error).count() / 60.0)) + " minutos " +

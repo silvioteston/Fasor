@@ -142,6 +142,9 @@ class Conexao(socketserver.BaseRequestHandler):
             return bytes((funcao | 0x80, 3))
         if inicio >= INICIO + 120 and self.server.modo == "mudo-tc":
             return None
+        if inicio >= INICIO + 120 and self.server.ocupado > 0:
+            self.server.ocupado -= 1
+            return bytes((funcao | 0x80, 4))
         fim = INICIO + (122 if self.server.modo == "antigo" else FLOATS * 2)
         if inicio < INICIO or inicio + quantidade > fim:
             return bytes((funcao | 0x80, 2))
@@ -212,12 +215,13 @@ def main():
     a.add_argument("--falha", nargs=2, type=datetime.datetime.fromisoformat, metavar=("INICIO", "FIM"),
                    help="trecho sem registro na memória de massa, como 2026-12-14T08:00")
     a.add_argument("--quedas", type=int, default=0, help="quantas vezes a memória de massa derruba a conexão antes de responder")
+    a.add_argument("--ocupado", type=int, default=0, help="quantas vezes responde erro 4 ao pedido de TC e TP, como o medidor real")
     args = a.parse_args()
 
     with Servidor((args.host, args.porta), Conexao) as servidor:
         servidor.medidor = Medidor(args.tensao, args.corrente, args.rtc, args.rtp, args.fixo, not args.sem_programacao,
                                    args.tc_invertido, args.kwh, args.relogio, args.falha)
-        servidor.modo = args.modo
+        servidor.modo, servidor.ocupado = args.modo, args.ocupado
         print(f"Simulador CCK em {args.host}:{servidor.server_address[1]} (modo {args.modo})", end="", flush=True)
         if args.porta_memoria is not None:
             memoria = Servidor((args.host, args.porta_memoria), ConexaoMemoria)

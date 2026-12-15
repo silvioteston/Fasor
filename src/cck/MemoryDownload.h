@@ -11,7 +11,8 @@
 
 namespace fasor {
 
-// Baixa a memória de massa de um medidor CCK em sua própria thread.
+// Baixa a memória de massa de um medidor CCK em sua própria thread. Enquanto isso, não ler o mesmo medidor por
+// Modbus: ele se confunde, e responde com erro ou fora do formato.
 class MemoryDownload {
 public:
     // Do começo do dia de from, no relógio do medidor, até agora.
@@ -21,7 +22,6 @@ public:
         bool running = true;
         int done = 0, total = 0; // dias
         std::string message;     // andamento; se terminou sem result, o motivo
-        std::optional<std::chrono::steady_clock::time_point> readAt; // quando leu o tempo real, logo no começo
         std::optional<MassMemory> result;
     };
     Status status() const;
@@ -34,6 +34,7 @@ private:
     void run(std::stop_token stop, LocalTime from);
     // Repete o pedido, reconectando: o medidor às vezes derruba a conexão, e recusa outra por uns 10 s.
     template <class Request> bool ask(std::stop_token stop, Request request);
+    bool readNow(std::stop_token stop, MassMemory& memory);
     void fail(std::string message);
     void progress(int done, int total, std::string message);
 

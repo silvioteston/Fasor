@@ -50,6 +50,7 @@ NetStatus ModbusClient::readRegisters(uint8_t function, uint8_t unit, uint16_t s
     std::vector<uint8_t> pdu(length - 1);
     if (auto st = receiveAll(pdu.data(), pdu.size(), deadline); st != NetStatus::Ok) return st;
 
+    if (pdu[0] == (function | 0x80)) m_exception = pdu[1];
     if (pdu[0] == (function | 0x80)) return fail(NetStatus::Exception, exceptionMessage(pdu[1]));
     const size_t bytes = static_cast<size_t>(count) * 2;
     if (pdu[0] != function || pdu[1] != bytes || pdu.size() != bytes + 2)

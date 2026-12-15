@@ -312,6 +312,16 @@ TEST_CASE("memória de massa: origem da leitura e intervalos guardados") {
     c.raw[0] = 160;
     CHECK(store.putClosing(id, c).closings()[1].edit->text() == "energia ativa consumida de 150,000 para 160,000");
 
+    // Corrigir a abertura pela memória de massa, para uma data anterior, é ler de novo: não conta como edição.
+    auto moved = store.log(id).closings()[0];
+    moved.at = parseDateTime("20/10/2025").value();
+    moved.origin = ReadingOrigin::Memory;
+    moved.raw[0] = 90;
+    moved.month = {2025, 11};
+    log = store.putClosing(id, moved);
+    CHECK(!log.closings()[0].edit);
+    CHECK(log.closings()[1].consumption[0] == 2800);
+
     const auto start = parseDateTime("01/12/2025").value();
     store.putMemory(id, {{start, 10, 220}, {start + MassMemory::kStep, 12.5, 220}});
     store.putMemory(id, {{start + MassMemory::kStep, 13, 221}}); // baixado de novo: substitui

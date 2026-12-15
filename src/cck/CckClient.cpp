@@ -56,7 +56,7 @@ NetStatus CckClient::ask(uint8_t command, std::span<const uint8_t> data, std::ve
     std::array<uint8_t, 4> header{};
     if (const auto st = receiveAll(header.data(), header.size(), deadline); st != NetStatus::Ok) return st;
     const size_t size = (size_t{header[0]} << 24) | (size_t{header[1]} << 16) | (size_t{header[2]} << 8) | header[3];
-    if (size < 3 || size > kMaxAnswer) return fail(NetStatus::ProtocolError, "Resposta inesperada: a porta é a do software da CCK?");
+    if (size < 3 || size > kMaxAnswer) return fail(NetStatus::ProtocolError, "O medidor deu uma resposta inesperada na porta da memória de massa");
     std::vector<uint8_t> body(size);
     if (const auto st = receiveAll(body.data(), body.size(), deadline); st != NetStatus::Ok) return st;
     if (body[0] != m_address || body[1] != kFamily || body[2] != command) return fail(NetStatus::ProtocolError, "O medidor respondeu a outro pedido");

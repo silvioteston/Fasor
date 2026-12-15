@@ -29,6 +29,7 @@ struct MassMemory {
     double pending = 0;      // Wh consumidos de until até clock
     LocalTime clock{};       // relógio do medidor na leitura do tempo real...
     LocalTime computer{};    // ...e o do computador no mesmo momento
+    std::chrono::steady_clock::time_point readAt{}; // esse momento, para achar o acumulador lido logo depois
 
     LocalTime from() const { return intervals.empty() ? until : intervals.front().start; }
     bool covers(LocalTime at) const { return at >= from() && at <= until && (at - from()) % kStep == std::chrono::seconds(0); }

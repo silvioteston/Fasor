@@ -191,7 +191,7 @@ class TesteMemoriaDeMassa(unittest.TestCase):
         agora = datetime.datetime.now() + datetime.timedelta(minutes=relogio)
         self.assertEqual(r.returncode, 0, r.stderr)
         horas = (agora - instante).total_seconds() / 3600 - descontar_h
-        self.assertAlmostEqual(valor, 12345.6789 - self.W * horas / 1000, delta=0.3)  # poucos segundos de carga
+        self.assertAlmostEqual(valor, 12345.6789 - self.W * horas / 1000, delta=0.3 + 0.6 * horas / 24)  # segundos de carga e o arredondamento de cada intervalo
         return r
 
     @staticmethod
@@ -215,6 +215,10 @@ class TesteMemoriaDeMassa(unittest.TestCase):
 
     def test_insiste_quando_o_medidor_derruba_a_conexao(self):
         self.conferir(self.atras(hours=1), "--quedas", "1")
+
+    def test_insiste_na_rtc_quando_o_medidor_esta_ocupado(self):
+        r = self.conferir(self.atras(hours=1), "--ocupado", "1")
+        self.assertNotIn("Aviso", r.stderr)
 
     def test_recusa_o_que_o_medidor_nao_tem(self):
         r, _ = self.consultar(self.atras(days=40))
