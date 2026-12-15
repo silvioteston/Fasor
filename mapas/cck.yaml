@@ -1,6 +1,7 @@
 # Mapa de registradores: multimedidores CCK (CCK7550 e CCK7200)
 #
-# Conferido com um medidor real.
+# Outros programas chamam esta mesma
+# ordem de bytes de BADC.
 #
 # endereco  endereço Modbus absoluto (base 0) do primeiro registrador do parâmetro
 # tipo      float32, float32_par, int16, uint16, int32 ou uint32
@@ -18,7 +19,7 @@ conexao:
 
 leitura:
   funcao: 3             # 3 = holding registers, 4 = input registers
-  ordem_bytes: BADC     # CDAB produz valores errados nos CCK
+  ordem_bytes: CDAB     # conferido com um medidor real
   blocos:               # cada bloco é uma requisição (máximo de 125 registradores)
     - { inicio: 1024, quantidade: 122 }
 

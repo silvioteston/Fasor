@@ -70,7 +70,7 @@ class Medidor:
         saida = bytearray()
         for valor in self.floats():
             a, b, c, d = struct.pack(">f", valor)
-            saida += bytes((b, a, d, c))  # BADC
+            saida += bytes((c, d, a, b))  # CDAB, como no medidor real
         return bytes(saida)
 
 

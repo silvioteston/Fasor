@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -81,8 +82,16 @@ TEST_CASE("mapa CCK distribuído") {
     const auto map = RegisterMap::load(std::filesystem::path(FASOR_MAPAS) / "cck.yaml");
     CHECK(map.brand == "CCK");
     CHECK(map.models == std::vector<std::string>{"CCK7550", "CCK7200"});
-    CHECK(map.byteOrder == ByteOrder::BADC);
+    CHECK(map.byteOrder == ByteOrder::CDAB);
     CHECK(map.parameters.size() == 34);
     CHECK(map.indexOf("v_a") >= 0);
     CHECK(map.indexOf("inexistente") == -1);
+}
+
+TEST_CASE("mapa CCK decodifica bytes capturados de um medidor real") {
+    const auto map = RegisterMap::load(std::filesystem::path(FASOR_MAPAS) / "cck.yaml");
+    std::vector<uint8_t> block(244, 0);
+    const std::vector<uint8_t> firmware{0x00, 0x00, 0x40, 0x60}; // registradores 1024 e 1025
+    std::copy(firmware.begin(), firmware.end(), block.begin());
+    CHECK(map.decode({block}, 1, 1).at(static_cast<size_t>(map.indexOf("fw_ver"))) == 3.5);
 }

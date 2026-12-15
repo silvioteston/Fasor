@@ -24,6 +24,7 @@ constexpr const char* kUsage =
     "  --unit N        unit ID (padrão: 1)\n"
     "  --rtc X         relação do TC (padrão: 1)\n"
     "  --rtp X         relação do TP (padrão: 1)\n"
+    "  --timeout N     prazo de resposta em ms (padrão: o do mapa)\n"
     "  --leituras N    quantidade de leituras; 0 = sem fim (padrão: 1)\n"
     "  --intervalo X   segundos entre leituras (padrão: 1)\n"
     "  --csv           saída id;valor, para scripts\n"
@@ -77,7 +78,7 @@ int main(int argc, char** argv) {
     try {
         std::string mapFile;
         MeterConnection connection;
-        int port = 0, readings = 1;
+        int port = 0, timeoutMs = 0, readings = 1;
         double interval = 1.0;
         bool csv = false;
         for (int i = 1; i < argc; ++i) {
@@ -90,6 +91,7 @@ int main(int argc, char** argv) {
             else if (option == "--host") connection.host = value;
             else if (option == "--porta") port = integer(option, value, 1, 65535);
             else if (option == "--unit") connection.unit = static_cast<uint8_t>(integer(option, value, 0, 255));
+            else if (option == "--timeout") timeoutMs = integer(option, value, 50, 60000);
             else if (option == "--rtc") connection.rtc = number(option, value, 1e-6, 1e6);
             else if (option == "--rtp") connection.rtp = number(option, value, 1e-6, 1e6);
             else if (option == "--leituras") readings = integer(option, value, 0, 1000000000);
@@ -103,7 +105,7 @@ int main(int argc, char** argv) {
 
         const auto map = std::make_shared<const RegisterMap>(RegisterMap::load(mapFile));
         connection.port = port ? static_cast<uint16_t>(port) : map->port;
-        connection.timeoutMs = map->timeoutMs;
+        connection.timeoutMs = timeoutMs ? timeoutMs : map->timeoutMs;
         MeterReader reader(map, connection);
 
         bool failed = false;
