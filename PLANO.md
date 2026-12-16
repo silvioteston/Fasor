@@ -42,7 +42,7 @@ fasor/
 - **Lista:** medidores por campus, com status, tensões, potência e alertas.
 - **Detalhe:** todas as leituras do medidor.
 - **Gráficos:** independentes por medidor, ao vivo (última hora, em memória, com leitura de 1 s enquanto a aba está aberta) ou a
-  partir do datalog. As faixas do PRODIST ao fundo entram com os alertas.
+  partir do datalog. Os de tensão mostram as faixas do PRODIST ao fundo, e o usuário pode escondê-las.
 
 ### Consumo mensal
 - Cada leitura guarda o valor do medidor, o fator e o mês em que é faturada, para energia ativa consumida e fornecida e
@@ -97,8 +97,12 @@ O uso é analisar uma instalação por algum tempo, e não monitorar tudo o temp
 - No banco ficam os valores do secundário e as relações informadas pelo medidor ao baixar. Uma leitura baixa só energia e tensão A.
 
 ### Alertas de tensão (PRODIST Módulo 8, Anexo 8.A)
-- Cada fase é classificada como adequada, precária ou crítica, com aviso visual, som opcional e histórico em arquivo.
-- O alerta exige que a condição persista por alguns segundos.
+- Cada fase é classificada como adequada, precária ou crítica, com aviso visual, som opcional e histórico no `fasor.db`.
+- Uma ocorrência começa com 5 s fora da faixa adequada, em pelo menos 2 leituras, e termina com 1 min de volta: perto do limite, a
+  tensão entra e sai a toda hora. Guarda a pior faixa, o valor extremo, o início e o fim.
+- Sem leituras por mais de 5 min (ou 3 intervalos), ou ao fechar o app, termina na última leitura.
+- Se as três fases estão fora, mas seriam adequadas em outro sistema, o aviso pede para conferir o cadastro.
+- Pode ser desligado por medidor.
 - É um alerta instantâneo, não um laudo: DRP e DRC exigem 1.008 leituras de 10 minutos.
 
 | Sistema | Adequada | Precária | Crítica |
@@ -114,7 +118,8 @@ TR é a tensão de referência (contratada). As demais tabelas de baixa tensão 
 
 Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 (<https://jensys.com.br/wp-content/uploads/2024/02/Prodist-Modulo-8-2022.pdf>).
-**Pendente:** conferir no site da ANEEL se houve revisão das tabelas.
+Conferidas as 8 tabelas de baixa tensão e a de média nessa cópia. **Pendente:** conferir no site da ANEEL se houve revisão depois
+dela (em 15/12/2026, o servidor de documentos da ANEEL recusou o download automático).
 
 ## Etapas
 

@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kVersion = 3; // ao mudar as tabelas, acrescentar um passo em Store::Store
+constexpr int kVersion = 4; // ao mudar as tabelas, acrescentar um passo em Store::Store
 constexpr size_t kBackups = 10;
 
 // Versão 1: não mudar, porque há bancos criados com ela. As colunas de energia seguem kEnergies. STRICT impede gravar texto em coluna de número.
@@ -146,7 +146,25 @@ ALTER TABLE memoria_massa ADD COLUMN reativa_1_varh REAL;
 ALTER TABLE memoria_massa ADD COLUMN reativa_2_varh REAL;
 )";
 
-constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria";
+// Versão 4: alertas de tensão. Com aberta = 1, fim é a última leitura fora da faixa.
+constexpr const char* kVersion4 = R"(
+ALTER TABLE medidores ADD COLUMN alerta_tensao INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE ocorrencias_tensao (
+    medidor INTEGER NOT NULL REFERENCES medidores(id),
+    inicio TEXT NOT NULL,
+    fase INTEGER NOT NULL,
+    acima INTEGER NOT NULL,
+    faixa TEXT NOT NULL,
+    extremo REAL NOT NULL,
+    fim TEXT NOT NULL,
+    aberta INTEGER NOT NULL,
+    PRIMARY KEY (medidor, inicio, fase)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX ocorrencias_tensao_inicio ON ocorrencias_tensao (inicio);
+CREATE TABLE preferencias (chave TEXT PRIMARY KEY, valor TEXT NOT NULL) STRICT, WITHOUT ROWID;
+)";
+
+constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria, alerta_tensao";
 
 std::string closingColumns() {
     std::string text = "tipo, ano, mes, lida_em, origem, fator, fator_origem, reset, observacao";
@@ -183,7 +201,7 @@ std::string now() { return isoDateTime(toLocal(std::chrono::system_clock::now())
 
 void bindMeter(Statement& s, const MeterConfig& m) {
     s.bind(m.name).bind(m.campus).bind(m.location).bind(m.map).bind(m.model).bind(m.host).bind(m.port).bind(m.unit).bind(m.rtc).bind(m.rtp)
-        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation)).bind(m.memoryPort);
+        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation)).bind(m.memoryPort).bind(m.voltageAlerts ? 1 : 0);
 }
 
 MeterConfig readMeter(Statement& s) {
@@ -204,6 +222,7 @@ MeterConfig readMeter(Statement& s) {
     m.intervalS = static_cast<int>(s.integer());
     m.generation = generationFrom(s.text());
     m.memoryPort = static_cast<int>(s.integer());
+    m.voltageAlerts = s.integer() != 0;
     if (const auto errors = validate(m); !errors.empty())
         throw std::runtime_error("Cadastro inválido do medidor '" + m.name + "': " + errors.begin()->second);
     return m;
@@ -296,7 +315,11 @@ Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
     if (version > kVersion) throw std::runtime_error("O banco de dados é de uma versão mais nova do Fasor. Atualize o programa");
     m_db.run("PRAGMA foreign_keys = ON");
     if (version > 0) backUp();
-    if (version == kVersion) return;
+    if (version == kVersion) {
+        // O programa fechou sem encerrar: o fim é a última leitura gravada.
+        m_db.run("UPDATE ocorrencias_tensao SET aberta = 0 WHERE aberta = 1");
+        return;
+    }
     if (version > 0) {
         const auto copy = m_dir / "copias" / ("antes-da-versao-" + std::to_string(kVersion) + ".db");
         try {
@@ -309,6 +332,7 @@ Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
     if (version < 1) m_db.run(kVersion1);
     if (version < 2) m_db.run(kVersion2);
     if (version < 3) m_db.run(kVersion3);
+    if (version < 4) m_db.run(kVersion4);
     if (version == 0) importLegacy();
     m_db.run("PRAGMA user_version = " + std::to_string(kVersion));
     t.commit();
@@ -530,6 +554,48 @@ MemoryRange Store::memoryRange(int id) {
     range.last = fromIso(s.text());
     if (s.integer() > 0) range.lastComplete = fromIso(s.text());
     return range;
+}
+
+void Store::putVoltageEvents(int id, const std::vector<VoltageEvent>& events) {
+    Transaction t(m_db);
+    for (const auto& e : events)
+        Statement(m_db, "INSERT OR REPLACE INTO ocorrencias_tensao (medidor, inicio, fase, acima, faixa, extremo, fim, aberta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(id).bind(isoDateTime(e.start)).bind(e.phase).bind(e.high ? 1 : 0).bind(e.worst == VoltageBand::Critical ? "critica" : "precaria")
+            .bind(e.extreme).bind(isoDateTime(e.last)).bind(e.open ? 1 : 0).run();
+    t.commit();
+}
+
+std::vector<StoredVoltageEvent> Store::voltageEvents(int limit) {
+    Statement s(m_db, "SELECT o.medidor, m.nome, m.campus, m.local, inicio, fase, acima, faixa, extremo, fim, aberta "
+                      "FROM ocorrencias_tensao o JOIN medidores m ON m.id = o.medidor ORDER BY inicio DESC, o.medidor, fase LIMIT ?");
+    s.bind(limit);
+    std::vector<StoredVoltageEvent> found;
+    while (s.step()) {
+        StoredVoltageEvent o;
+        o.meter = static_cast<int>(s.integer());
+        o.name = s.text();
+        o.campus = s.text();
+        o.location = s.text();
+        o.event.start = fromIso(s.text());
+        o.event.phase = static_cast<int>(s.integer());
+        o.event.high = s.integer() != 0;
+        o.event.worst = s.text() == "critica" ? VoltageBand::Critical : VoltageBand::Precarious;
+        o.event.extreme = s.number();
+        o.event.last = fromIso(s.text());
+        o.event.open = s.integer() != 0;
+        found.push_back(std::move(o));
+    }
+    return found;
+}
+
+std::string Store::preference(const std::string& key) {
+    Statement s(m_db, "SELECT valor FROM preferencias WHERE chave = ?");
+    s.bind(key);
+    return s.step() ? s.text() : "";
+}
+
+void Store::setPreference(const std::string& key, const std::string& value) {
+    Statement(m_db, "INSERT OR REPLACE INTO preferencias (chave, valor) VALUES (?, ?)").bind(key).bind(value).run();
 }
 
 std::vector<ClosingChange> Store::closingChanges(int readingId) {

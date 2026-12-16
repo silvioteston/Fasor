@@ -103,7 +103,10 @@ float buttonWidth(const char* label) {
 }
 
 // O ImGui fecha a lista no começo do quadro: sem o estado anterior, pareceria que não havia nada aberto.
-bool escapePressed() { return ImGui::IsKeyPressed(ImGuiKey_Escape) && std::max(g_popups, ImGui::GetCurrentContext()->OpenPopupStack.Size) <= ImGui::GetCurrentContext()->BeginPopupStack.Size; }
+bool escapePressed() {
+    const auto& c = *ImGui::GetCurrentContext();
+    return ImGui::IsKeyPressed(ImGuiKey_Escape) && !c.ActiveIdPreviousFrame && std::max(g_popups, c.OpenPopupStack.Size) <= c.BeginPopupStack.Size;
+}
 void rememberPopups() { g_popups = ImGui::GetCurrentContext()->OpenPopupStack.Size; }
 
 void title(const char* text) {
@@ -136,6 +139,10 @@ ImVec4 stateColor(MeterState state) {
         case MeterState::ModbusError: return color::warning;
     }
     return color::muted;
+}
+
+ImVec4 bandColor(VoltageBand band) {
+    return band == VoltageBand::Critical ? color::bad : band == VoltageBand::Precarious ? color::warning : color::text;
 }
 
 void stateLabel(MeterState state) {

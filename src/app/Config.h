@@ -1,6 +1,7 @@
 #pragma once
 
 #include "medidor/PolarityWatch.h"
+#include "medidor/VoltageLimits.h"
 
 #include <filesystem>
 #include <map>
@@ -10,19 +11,11 @@
 
 namespace fasor {
 
-enum class VoltageKind { PhaseNeutral, PhasePhase };
-
 // Nomes gravados no banco. Os "From" caem no padrão se o nome não for reconhecido.
 const char* voltageKindName(VoltageKind kind); // "fase-neutro", "fase-fase"
 VoltageKind voltageKindFrom(const std::string& name);
 const char* generationName(Generation generation); // "nao", "solar", "outra"
 Generation generationFrom(const std::string& name);
-
-// Sistemas de baixa tensão do PRODIST (Módulo 8, Anexo 8.A, tabelas 4 a 11)
-inline constexpr const char* kLowVoltageSystems[] = {
-    "380/220", "220/127", "254/127", "440/220", "208/120", "230/115", "240/120", "220/110"};
-// Acima de 2,3 kV não há tabela em volts: as faixas são relativas a referenceV.
-inline constexpr const char* kMediumVoltage = "media_tensao";
 
 struct MeterConfig {
     std::string name;
@@ -40,10 +33,14 @@ struct MeterConfig {
     VoltageKind voltageKind = VoltageKind::PhaseNeutral;
     Generation generation = Generation::None;
     int intervalS = 10; // 1 s a 1 h
+    bool voltageAlerts = true; // pelas faixas do PRODIST
     int memoryPort = 5003; // da memória de massa, nos modelos em que o app a lê
 
     bool operator==(const MeterConfig&) const = default;
 };
+
+// As faixas de um parâmetro de tensão do mapa: "v_a" conforme voltageKind, "v_ab" sempre fase-fase. Vazio para os outros.
+std::optional<VoltageLimits> limitsOf(const MeterConfig& meter, const std::string& parameter);
 
 std::string trimmed(const std::string& text);
 

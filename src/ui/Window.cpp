@@ -90,6 +90,7 @@ void Window::keepOpen() {
     glfwSetWindowShouldClose(m_window, GLFW_FALSE);
     if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED)) glfwRestoreWindow(m_window);
 }
+void Window::requestAttention() { glfwRequestWindowAttention(m_window); }
 void Window::hide() { glfwHideWindow(m_window); }
 
 bool Window::beginFrame(double seconds) {

@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -97,6 +98,14 @@ void App::drawList() {
 
     if (!meters.empty()) {
         mutedText(summary(snapshots).c_str());
+        size_t outside = 0;
+        for (size_t i = 0; i < meters.size(); ++i) outside += !meters[i].voltageEvents(snapshots[i]).empty();
+        if (outside) {
+            ImGui::SameLine(0, px(20));
+            ImGui::PushStyleColor(ImGuiCol_Text, color::warning);
+            ImGui::TextUnformatted((std::to_string(outside) + " com tensão fora da faixa").c_str());
+            ImGui::PopStyleColor();
+        }
         if (auto* log = m_service->datalog(); log && log->recording()) {
             std::vector<std::string> names;
             for (const auto& session : m_datalog.sessions) if (!session.end) names.push_back(session.name);
@@ -137,7 +146,7 @@ void App::drawList() {
     ImGui::TableSetupColumn("Local", ImGuiTableColumnFlags_WidthStretch | from(1120), 1.0f);
     ImGui::TableSetupColumn("Situação", ImGuiTableColumnFlags_WidthFixed, px(120));
     const char* numeric[] = {"Tensão A", "Tensão B", "Tensão C", "Potência", "FP", "Leitura", consumptionHeader.c_str()};
-    const float widths[] = {74, 74, 74, 96, 44, 72, 112};
+    const float widths[] = {80, 80, 80, 96, 44, 72, 112};
     for (int i = 0; i < 7; ++i)
         ImGui::TableSetupColumn(numeric[i], ImGuiTableColumnFlags_WidthFixed | (i == 4 || i == 5 ? from(1000) : 0), px(widths[i]));
 
@@ -175,9 +184,11 @@ void App::drawList() {
         }
         ImGui::PopID();
         const auto polarity = m.polarityWarning(s);
+        const auto voltage = m.voltageEvents(s);
         if (ImGui::IsItemHovered()) {
-            if (!s.message.empty()) ImGui::SetTooltip("%s", s.message.c_str());
-            else if (!polarity.empty()) ImGui::SetTooltip("%s", polarity.c_str());
+            auto text = !s.message.empty() ? s.message : m.voltageWarning(voltage, s);
+            if (!polarity.empty() && s.message.empty()) text += (text.empty() ? "" : "\n") + polarity;
+            if (!text.empty()) ImGui::SetTooltip("%s", text.c_str());
         }
         ImGui::SameLine(0, 0);
         ImGui::TextUnformatted(m.config.name.c_str());
@@ -189,10 +200,14 @@ void App::drawList() {
         // Valor de um medidor que caiu continua visível, apagado: é o último conhecido, não o atual.
         const bool stale = s.state != MeterState::Online;
         if (stale) ImGui::PushStyleColor(ImGuiCol_Text, color::muted);
-        for (const char* id : {"v_a", "v_b", "v_c"}) {
+        for (int k = 0; k < 3; ++k) {
             ImGui::TableNextColumn();
-            const double v = valueOf(m, s, id);
-            rightText(std::isnan(v) ? "--" : (formatNumber(v, 1) + " V").c_str());
+            const double v = valueOf(m, s, std::array{"v_a", "v_b", "v_c"}[static_cast<size_t>(k)]);
+            const auto event = std::find_if(voltage.begin(), voltage.end(), [&](const VoltageEvent& e) { return e.phase == k && e.now != VoltageBand::Adequate; });
+            const bool out = event != voltage.end();
+            if (out) ImGui::PushStyleColor(ImGuiCol_Text, bandColor(event->now));
+            rightText(std::isnan(v) ? "--" : ((out ? "! " : "") + formatNumber(v, 1) + " V").c_str());
+            if (out) ImGui::PopStyleColor();
         }
         ImGui::TableNextColumn();
         const double p = valueOf(m, s, "p_3f");

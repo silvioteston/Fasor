@@ -4,6 +4,7 @@
 #include "cck/MassMemory.h"
 #include "consumo/ConsumptionLog.h"
 #include "dados/Database.h"
+#include "medidor/VoltageWatch.h"
 
 #include <vector>
 
@@ -33,6 +34,12 @@ struct ClosingChange {
     Closing before; // sem os campos calculados
 };
 
+struct StoredVoltageEvent {
+    int meter = 0;
+    std::string name, campus, location; // do medidor, mesmo excluído
+    VoltageEvent event;
+};
+
 // Tudo o que o Fasor guarda, em fasor.db. Cada alteração é uma transação: ou vale inteira, ou nada muda.
 // Os métodos lançam std::runtime_error. Usar em uma thread só.
 class Store {
@@ -58,6 +65,13 @@ public:
     void putMemory(int id, const std::vector<MemoryInterval>& intervals, double rtc, double rtp);
     std::vector<StoredInterval> memory(int id, LocalTime from, LocalTime to); // sem to
     MemoryRange memoryRange(int id);
+
+    // Uma ocorrência é identificada por medidor, fase e começo: gravar de novo atualiza.
+    void putVoltageEvents(int id, const std::vector<VoltageEvent>& events);
+    std::vector<StoredVoltageEvent> voltageEvents(int limit); // da mais nova para a mais antiga; limit < 0 = todas
+
+    std::string preference(const std::string& key); // vazio se nunca foi gravada
+    void setPreference(const std::string& key, const std::string& value);
 
     // O que o usuário precisa saber sobre a abertura: importação, falha na cópia de segurança
     const std::vector<std::string>& notices() const { return m_notices; }

@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace fasor::ui {
 
@@ -19,6 +20,7 @@ public:
     void frame();
     void background(); // no lugar de frame(), com a janela minimizada
     bool wantsExit() const { return m_exit; }
+    bool takeAttention() { return std::exchange(m_attention, false); } // há um alerta novo: chamar a atenção na barra de tarefas
     void requestExit(); // pergunta antes, se houver um datalog gravando
 
 private:
@@ -99,6 +101,14 @@ private:
         bool fit = true;
     };
 
+    // Tela Alertas
+    struct AlertsView {
+        bool visible = false;
+        int revision = -1;
+        std::vector<StoredVoltageEvent> events;
+        std::string error;
+    };
+
     void drawHeader();
     void drawList();
     void drawPending();
@@ -116,6 +126,10 @@ private:
     void drawDatalogSession(const DatalogSession& session);
     void loadDatalog(const DatalogSession& session);
     void drawDatalogForm();
+    void drawAlerts();
+    void checkAlarm();
+    // A opção de mostrar as faixas do PRODIST, ao lado da unidade do gráfico. limits vazio = não é uma tensão.
+    void limitsToggle(TimePlotData& plot, const std::optional<VoltageLimits>& limits);
     void drawExit();
     void drawFatal();
     void drawAbout();
@@ -135,6 +149,9 @@ private:
     LiveChart m_chart;
     DatalogView m_datalog;
     DatalogForm m_datalogForm;
+    AlertsView m_alerts;
+    std::optional<bool> m_showLimits; // vazio até ser lida do banco
+    bool m_attention = false;
     bool m_askExit = false;
     ClosingForm m_closing;
     std::string m_removalError;

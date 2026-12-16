@@ -35,6 +35,16 @@ double scaleFor(double largest, std::string& unit, int& decimals) {
     return 0.001;
 }
 
+std::optional<VoltageLimits> limitsOf(const MeterConfig& meter, const std::vector<Quantity::Item>& items) {
+    std::optional<VoltageLimits> common;
+    for (const auto& item : items) {
+        const auto limits = fasor::limitsOf(meter, item.series->parameter);
+        if (!limits || (common && *common != *limits)) return std::nullopt;
+        common = limits;
+    }
+    return common;
+}
+
 bool startsAtZero(const DatalogSeries& series) {
     return series.group != "Tensões" && series.group != "Frequência" && series.group != "Fator de potência";
 }

@@ -214,7 +214,9 @@ void App::drawHistory(const Meter& meter) {
     if (missing) wrapped(color::warning, duration(missing * 5) + " sem registro no medidor neste período: sem alimentação, ou falha da memória.");
 
     const float hint = ImGui::GetTextLineHeightWithSpacing() + px(4);
+    ImGui::AlignTextToFramePadding();
     mutedText((std::string(choice.unit) + (h.quantity ? "" : h.days == 1 ? " por hora" : " por dia")).c_str());
+    limitsToggle(plot, choice.values.front() == MemoryValue::VoltageA ? limitsOf(meter.config, "v_a") : std::nullopt);
     drawTimePlot("##historico", plot, std::max(px(200), ImGui::GetContentRegionAvail().y - hint), std::exchange(h.fit, false));
     mutedText("Hora do relógio do medidor. Role para aproximar, arraste para mover e clique duas vezes para ver tudo.");
 }

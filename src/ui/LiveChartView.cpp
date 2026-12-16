@@ -98,7 +98,11 @@ void App::drawLiveChart(const Meter& meter, const MeterSnapshot& snapshot) {
         plot.series.push_back({items[i].label, std::move(columns.values[i]), items[i].ink});
     }
     const float hint = ImGui::GetTextLineHeightWithSpacing() + px(4);
-    if (!plot.unit.empty()) mutedText(plot.unit.c_str());
+    if (!plot.unit.empty()) {
+        ImGui::AlignTextToFramePadding();
+        mutedText(plot.unit.c_str());
+        limitsToggle(plot, limitsOf(meter.config, items));
+    }
     drawTimePlot("##aovivo", plot, std::max(px(200), ImGui::GetContentRegionAvail().y - hint), std::exchange(v.fit, false));
     mutedText("Com esta aba aberta, o medidor é lido a cada segundo. Guarda só a última hora; para gravar, use o Datalog.");
 }

@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fasor {
@@ -29,6 +30,7 @@ struct Meter {
     std::unique_ptr<MeterWorker> worker;    // nulo se não há mapa
     ConsumptionLog log;                     // histórico mensal de consumo
     std::shared_ptr<RecentReadings> recent; // nulo se não há mapa
+    std::shared_ptr<VoltageWatch> voltage;  // nulo se não há mapa ou o alerta está desligado
 
     MeterSnapshot snapshot() const;
     // Chamar a cada quadro nas telas que mostram ou registram a leitura atual.
@@ -41,6 +43,9 @@ struct Meter {
     // Suspeita de TC invertido, ou vazio: pela potência das fases agora e pela energia fornecida no mês.
     std::string polarityWarning(const MeterSnapshot& snapshot) const;
     std::string suppliedWarning(const Closing& closing) const;
+    // Tensões fora da faixa do PRODIST agora, uma por fase. Vazio se o medidor não está online.
+    std::vector<VoltageEvent> voltageEvents(const MeterSnapshot& snapshot) const;
+    std::string voltageWarning(const std::vector<VoltageEvent>& events, const MeterSnapshot& snapshot) const;
 };
 
 struct BatchResult {
@@ -114,6 +119,15 @@ public:
     std::string exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file);
     // Chamar a cada quadro com o gráfico ao vivo na tela: o medidor é lido a cada segundo enquanto isso.
     void watch(int id);
+    // Alertas de tensão. update() grava as ocorrências e, se uma começou ou piorou, takeAlarm() devolve true uma vez.
+    bool takeAlarm() { return std::exchange(m_alarm, false); }
+    int voltageRevision() const { return m_voltageRevision; } // muda quando uma ocorrência é gravada
+    const std::string& voltageError() const { return m_voltageError; }
+    std::vector<StoredVoltageEvent> voltageEvents(int limit) { return m_store.voltageEvents(limit); }
+    std::string exportVoltageEvents(std::filesystem::path& file);
+    // Opções da interface guardadas no banco. Uma falha ao gravar só faz a opção não ser lembrada.
+    bool preference(const std::string& key, bool otherwise);
+    void setPreference(const std::string& key, bool value);
     // Datalog: nulo se o datalog.db não abriu, e datalogError diz por quê. O resto do programa funciona sem ele.
     Datalog* datalog() { return m_datalog.get(); }
     const std::string& datalogError() const { return m_datalogError; }
@@ -151,6 +165,8 @@ private:
     void loadMaps();
     void start(Meter& meter);
     void retire(Meter& meter);
+    void collectVoltage(const Meter& meter);
+    void storeVoltage();
     void sort();
     Meter* mutableFind(int id);
 
@@ -165,6 +181,11 @@ private:
     MemorySession m_memory;
     HistorySession m_history;
     int m_historyRevision = 0;
+    std::vector<std::pair<int, VoltageEvent>> m_voltageEvents; // por gravar
+    std::chrono::steady_clock::time_point m_voltageRetry;
+    std::string m_voltageError;
+    int m_voltageRevision = 0;
+    bool m_alarm = false;
     int m_watched = 0;
     std::chrono::steady_clock::time_point m_watchedAt;
     std::vector<std::unique_ptr<MemoryDownload>> m_stoppedDownloads;

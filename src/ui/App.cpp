@@ -28,9 +28,11 @@ void App::frame() {
         drawFatal();
     } else {
         m_service->update();
+        checkAlarm();
         const Meter* selected = m_service->find(m_selected);
         refreshDatalog();
         if (m_datalog.visible) drawDatalog();
+        else if (m_alerts.visible) drawAlerts();
         else if (selected) drawDetail(*selected);
         else {
             drawHeader();
@@ -47,7 +49,9 @@ void App::frame() {
 }
 
 void App::background() {
-    if (m_service) m_service->update();
+    if (!m_service) return;
+    m_service->update();
+    checkAlarm();
 }
 
 void App::drawHeader() {
@@ -57,6 +61,9 @@ void App::drawHeader() {
     const float aboutX = ImGui::GetContentRegionMax().x - buttonWidth(about);
     const char* log = "Datalog";
     const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const char* alerts = "Alertas";
+    ImGui::SameLine(aboutX - 3 * gap - buttonWidth(add) - buttonWidth(log) - buttonWidth(alerts));
+    if (button(alerts)) m_alerts.visible = true;
     ImGui::SameLine(aboutX - 2 * gap - buttonWidth(add) - buttonWidth(log));
     if (button(log)) m_datalog.visible = true;
     ImGui::SameLine(aboutX - gap - buttonWidth(add));

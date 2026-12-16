@@ -35,10 +35,12 @@ int main() {
             }
             if (!window.beginFrame(0.05)) {
                 app.background();
+                if (app.takeAttention()) window.requestAttention();
                 continue;
             }
             app.frame();
             window.endFrame();
+            if (app.takeAttention()) window.requestAttention();
         }
         // As leituras em curso podem levar até o timeout para terminar.
         window.hide();

@@ -48,6 +48,7 @@ MeterConfig meter(const std::string& name) {
     m.generation = Generation::Solar;
     m.intervalS = 60;
     m.memoryPort = 5013;
+    m.voltageAlerts = false;
     return m;
 }
 
@@ -289,7 +290,7 @@ TEST_CASE("banco da versão 1 é convertido, com uma cópia antes") {
     CHECK(log.closings()[1].edit->text() == "energia ativa consumida de 105,000 para 110,000");
     CHECK(!log.closings()[0].edit);
     CHECK(log.closings()[2].consumption[0] == 40);
-    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-3.db"));
+    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-4.db"));
     CHECK(store.notices().empty());
     CHECK(store.meters()[0].config.memoryPort == 5003);
     CHECK(Store(dir.path).log(3).closings().size() == 3); // só converte uma vez
@@ -419,4 +420,44 @@ TEST_CASE("banco danificado ou de versão mais nova é recusado e preservado") {
     { Store(dir.path).insertMeter(meter("A")); }
     Database(dir.path / "fasor.db").run("PRAGMA user_version = 99");
     CHECK_THROWS_WITH_AS(Store(dir.path), doctest::Contains("mais nova"), std::runtime_error);
+}
+
+TEST_CASE("ocorrências de tensão e preferências no banco") {
+    Folder dir;
+    VoltageEvent e;
+    e.phase = 1;
+    e.extreme = 199.5;
+    e.start = e.last = parseDateTime("15/12/2026 08:00:05").value();
+    {
+        Store store(dir.path);
+        const int id = store.insertMeter(meter("QGBT"));
+        store.putVoltageEvents(id, {e});
+        e.worst = VoltageBand::Critical; // a mesma, atualizada
+        e.extreme = 180;
+        e.last += std::chrono::minutes(3);
+        auto later = e;
+        later.start = later.last = e.last + std::chrono::hours(1);
+        later.high = true;
+        later.open = false;
+        store.putVoltageEvents(id, {e, later});
+        const auto events = store.voltageEvents(-1);
+        REQUIRE(events.size() == 2);
+        CHECK(events[0].event.high); // a mais nova primeiro
+        CHECK(events[1].name == "QGBT");
+        CHECK(events[1].event.phase == 1);
+        CHECK(events[1].event.worst == VoltageBand::Critical);
+        CHECK(events[1].event.extreme == 180);
+        CHECK(events[1].event.last == e.last);
+        CHECK(events[1].event.open);
+        CHECK(store.voltageEvents(1).size() == 1);
+
+        CHECK(store.preference("som").empty());
+        store.setPreference("som", "0");
+        store.setPreference("som", "1");
+        store.removeMeter(id); // o histórico fica
+    }
+    Store store(dir.path);
+    CHECK(store.preference("som") == "1");
+    REQUIRE(store.voltageEvents(-1).size() == 2);
+    CHECK_FALSE(store.voltageEvents(-1)[1].event.open); // o programa fechou no meio
 }

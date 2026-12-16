@@ -71,6 +71,12 @@ Generation generationFrom(const std::string& name) {
     return name == "solar" ? Generation::Solar : name == "outra" ? Generation::Other : Generation::None;
 }
 
+std::optional<VoltageLimits> limitsOf(const MeterConfig& meter, const std::string& parameter) {
+    const bool own = parameter == "v_a" || parameter == "v_b" || parameter == "v_c";
+    if (!own && parameter != "v_ab" && parameter != "v_bc" && parameter != "v_ca") return std::nullopt;
+    return voltageLimits(meter.system, meter.referenceV, own ? meter.voltageKind : VoltageKind::PhasePhase);
+}
+
 std::string trimmed(const std::string& text) {
     const char* blanks = " \t\r\n";
     const auto begin = text.find_first_not_of(blanks);

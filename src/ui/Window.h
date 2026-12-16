@@ -24,6 +24,7 @@ public:
     void render();
     void present();
     void hide();
+    void requestAttention(); // destaca o programa na barra de tarefas
 
     GLFWwindow* handle() const { return m_window; }
 

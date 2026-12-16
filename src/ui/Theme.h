@@ -1,6 +1,7 @@
 #pragma once
 
 #include "medidor/MeterWorker.h"
+#include "medidor/VoltageLimits.h"
 
 #include <imgui.h>
 
@@ -24,7 +25,7 @@ enum class ButtonKind { Normal, Primary, Danger };
 bool button(const char* label, ButtonKind kind = ButtonKind::Normal);
 float buttonWidth(const char* label);
 
-// Esc nesta janela ou diálogo. Falso se a tecla só fechou uma lista ou um diálogo aberto por cima.
+// Esc nesta janela ou diálogo. Falso se a tecla só fechou o que estava aberto por cima, ou só saiu de um campo.
 bool escapePressed();
 void rememberPopups(); // no fim de cada quadro, para escapePressed
 
@@ -33,6 +34,7 @@ void mutedText(const char* text);
 
 const char* stateName(MeterState state);
 ImVec4 stateColor(MeterState state);
+ImVec4 bandColor(VoltageBand band);
 // Ponto colorido seguido do nome do estado: a cor nunca é a única indicação.
 void stateLabel(MeterState state);
 

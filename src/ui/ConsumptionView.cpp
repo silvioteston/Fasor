@@ -511,8 +511,7 @@ void App::drawClosingForm() {
     ImGui::EndDisabled();
     if (!problems.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", problems.front().c_str());
     ImGui::SameLine();
-    if (button("Cancelar") || (escapePressed() && !ImGui::IsAnyItemActive() &&
-                               !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
+    if (button("Cancelar") || escapePressed())
         done = true;
     if (existing) {
         const char* erase = f.confirmErase ? "Confirmar exclusão" : "Excluir leitura";

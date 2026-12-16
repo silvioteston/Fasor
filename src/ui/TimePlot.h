@@ -1,6 +1,7 @@
 #pragma once
 
 #include "consumo/LocalTime.h"
+#include "medidor/VoltageLimits.h"
 
 #include <imgui.h>
 
@@ -33,6 +34,7 @@ struct TimePlotData {
     bool fromZero = false;            // escala vertical a partir do zero
     std::chrono::seconds step{300};   // duração que cada instante representa; menos de 1 min = leitura avulsa
     std::chrono::seconds barStep{0};  // > 0: barras dessa duração, a partir de cada instante
+    std::optional<VoltageLimits> limits{}; // faixas ao fundo, que a escala vertical passa a incluir
     std::vector<std::string> details; // linha extra da dica, por instante; opcional
 };
 

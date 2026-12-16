@@ -148,6 +148,7 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
         }
         if (low > high) low = 0, high = 1;
         if (data.fromZero) low = 0;
+        if (data.limits) low = std::min(low, data.limits->criticalLow), high = std::max(high, data.limits->criticalHigh);
         const double margin = std::max((high - low) * 0.08, high > 0 ? high * 0.002 : 0.01);
         ImPlot::SetupAxisLimits(ImAxis_Y1, data.fromZero ? 0 : low - margin, high + margin, ImPlotCond_Always);
 
@@ -180,6 +181,26 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
                 const double near = bars ? 0 : (limits.X.Max - limits.X.Min) / ImPlot::GetPlotSize().x * px(12);
                 if (x < seconds(data.times[i]) + std::max(near, static_cast<double>(std::max(data.step, data.barStep).count()))) hovered = static_cast<int>(i);
             }
+        }
+        if (data.limits) {
+            const auto& l = *data.limits;
+            ImPlot::PushPlotClipRect();
+            const auto zone = [&](double bottom, double top, ImVec4 ink) {
+                if (top <= bottom) return;
+                ink.w = 0.13f;
+                draw->AddRectFilled(ImPlot::PlotToPixels(limits.X.Min, top), ImPlot::PlotToPixels(limits.X.Max, bottom), ImGui::GetColorU32(ink));
+            };
+            const auto edge = [&](double y, ImVec4 ink) {
+                ink.w = 0.55f;
+                draw->AddLine(ImPlot::PlotToPixels(limits.X.Min, y), ImPlot::PlotToPixels(limits.X.Max, y), ImGui::GetColorU32(ink), 1.0f);
+            };
+            zone(limits.Y.Min, l.criticalLow, color::bad);
+            zone(l.criticalLow, l.adequateLow, color::warning);
+            zone(l.adequateHigh, l.criticalHigh, color::warning);
+            zone(l.criticalHigh, limits.Y.Max, color::bad);
+            for (const double y : {l.adequateLow, l.adequateHigh}) edge(y, color::warning);
+            for (const double y : {l.criticalLow, l.criticalHigh}) edge(y, color::bad);
+            ImPlot::PopPlotClipRect();
         }
         std::vector<double> x;
         x.reserve(data.times.size());

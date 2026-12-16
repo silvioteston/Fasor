@@ -73,7 +73,7 @@ void App::drawForm() {
     if (m_form.opening) ImGui::OpenPopup(kPopup);
     const auto* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({px(860), std::min(px(610), viewport->WorkSize.y - px(24))});
+    ImGui::SetNextWindowSize({px(860), std::min(px(650), viewport->WorkSize.y - px(24))});
     if (!ImGui::BeginPopupModal(kPopup, nullptr,
                                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
@@ -139,6 +139,9 @@ void App::drawForm() {
         if (ImGui::Combo("##tensao_lida", &kind, "Fase-neutro\0Fase-fase\0"))
             c.voltageKind = kind ? VoltageKind::PhasePhase : VoltageKind::PhaseNeutral;
         f.end("tensao_lida");
+        f.begin("Alerta de tensão");
+        ImGui::Checkbox("Avisar fora da faixa do PRODIST", &c.voltageAlerts);
+        f.end("alerta_tensao");
         f.begin("Geração própria");
         int generation = static_cast<int>(c.generation);
         if (ImGui::Combo("##geracao", &generation, "Não há\0Solar\0Outra (gerador, bateria)\0")) c.generation = static_cast<Generation>(generation);
@@ -186,8 +189,7 @@ void App::drawForm() {
         }
     }
     ImGui::SameLine();
-    if (button("Cancelar") || (escapePressed() && !ImGui::IsAnyItemActive() &&
-                               !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
+    if (button("Cancelar") || escapePressed())
         done = true;
     if (!m_form.errors.empty()) {
         ImGui::SameLine();

@@ -76,6 +76,34 @@ std::string Meter::suppliedWarning(const Closing& c) const {
            "geração. Com TC invertido, o consumo fica menor que o real";
 }
 
+std::vector<VoltageEvent> Meter::voltageEvents(const MeterSnapshot& s) const {
+    return voltage && s.state == MeterState::Online ? voltage->active() : std::vector<VoltageEvent>{};
+}
+
+std::string Meter::voltageWarning(const std::vector<VoltageEvent>& events, const MeterSnapshot& s) const {
+    if (events.empty()) return {};
+    const auto limits = limitsOf(config, "v_a").value();
+    std::string text;
+    for (const auto& e : events)
+        text += (text.empty() ? "" : "\n") + std::string("Tensão ") + static_cast<char>('A' + e.phase) + " " + voltageBandName(e.worst) + " desde " +
+                formatDateTime(e.start).substr(0, 5) + " às " + formatDateTime(e.start).substr(11, 5) + ": chegou a " + formatNumber(e.extreme, 1) +
+                " V, e a faixa adequada vai de " + formatNumber(limits.adequateLow, 0) + " a " + formatNumber(limits.adequateHigh, 0) + " V";
+    if (events.size() < 3 || !s.last) return text;
+    // Todas fora da faixa, e adequadas em outro sistema: o provável é o cadastro estar errado.
+    for (const auto kind : {config.voltageKind, config.voltageKind == VoltageKind::PhasePhase ? VoltageKind::PhaseNeutral : VoltageKind::PhasePhase})
+        for (const char* system : kLowVoltageSystems) {
+            const auto other = voltageLimits(system, 0, kind).value();
+            bool fits = true;
+            for (const char* parameter : {"v_a", "v_b", "v_c"}) {
+                const double v = s.last->values[static_cast<size_t>(map->indexOf(parameter))];
+                fits = fits && !std::isnan(v) && other.classify(v) == VoltageBand::Adequate;
+            }
+            if (fits) return text + "\nAs três estariam adequadas em " + system + " V, " + (kind == VoltageKind::PhasePhase ? "fase-fase" : "fase-neutro") +
+                             ". Confira a tensão nominal e as tensões lidas no cadastro";
+        }
+    return text;
+}
+
 MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)), m_store(m_dir) {
     loadMaps();
     try {
@@ -99,6 +127,63 @@ MeterService::~MeterService() {
     for (auto& m : m_meters) if (m.worker) m.worker->stop();
     stopMemory();
     stopHistory();
+    for (auto& m : m_meters) {
+        if (m.voltage) m.voltage->finish();
+        collectVoltage(m);
+    }
+    storeVoltage();
+}
+
+void MeterService::collectVoltage(const Meter& meter) {
+    if (!meter.voltage) return;
+    for (const auto& e : meter.voltage->take()) m_voltageEvents.emplace_back(meter.id, e);
+    m_alarm = meter.voltage->takeAlarm() || m_alarm;
+}
+
+void MeterService::storeVoltage() {
+    if (m_voltageEvents.empty()) return;
+    try {
+        for (const auto& [id, event] : m_voltageEvents) m_store.putVoltageEvents(id, {event}); // na ordem: a última versão é a que fica
+        m_voltageEvents.clear();
+        m_voltageError.clear();
+        ++m_voltageRevision;
+    } catch (const std::exception& e) {
+        m_voltageError = std::string("As ocorrências de tensão não foram gravadas: ") + e.what();
+    }
+}
+
+std::string MeterService::exportVoltageEvents(std::filesystem::path& file) {
+    std::string text = "\xEF\xBB\xBF" "Medidor;Campus;Local;Tensão;Faixa;Sentido;Valor extremo (V);Início;Fim;Situação\r\n";
+    const auto cell = [](std::string value) { // um texto com ; ou aspas vai entre aspas
+        if (value.find_first_of(";\"\r\n") == std::string::npos) return value;
+        for (size_t i = 0; (i = value.find('"', i)) != std::string::npos; i += 2) value.insert(i, 1, '"');
+        return '"' + value + '"';
+    };
+    try {
+        for (const auto& o : m_store.voltageEvents(-1))
+            text += cell(o.name) + ";" + cell(o.campus) + ";" + cell(o.location) + ";" + static_cast<char>('A' + o.event.phase) + ";" + voltageBandName(o.event.worst) + ";" +
+                    (o.event.high ? "acima" : "abaixo") + ";" + plainNumber(o.event.extreme, 1) + ";" + formatDateTime(o.event.start) + ";" +
+                    formatDateTime(o.event.last) + ";" + (o.event.open ? "em andamento" : "encerrada") + "\r\n";
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    return write(m_dir / "exportados", "alertas de tensao.csv", text, file);
+}
+
+bool MeterService::preference(const std::string& key, bool otherwise) {
+    try {
+        const auto value = m_store.preference(key);
+        return value.empty() ? otherwise : value == "1";
+    } catch (const std::exception&) {
+        return otherwise;
+    }
+}
+
+void MeterService::setPreference(const std::string& key, bool value) {
+    try {
+        m_store.setPreference(key, value ? "1" : "0");
+    } catch (const std::exception&) {
+    }
 }
 
 void MeterService::loadMaps() {
@@ -130,8 +215,11 @@ void MeterService::start(Meter& meter) {
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
     meter.recent = std::make_shared<RecentReadings>();
+    if (const auto limits = limitsOf(c, "v_a"); limits && c.voltageAlerts) meter.voltage = std::make_shared<VoltageWatch>(*limits, std::chrono::seconds(c.intervalS));
     meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation,
-                                                 [log = m_datalog.get(), id = meter.id, map = meter.map, recent = meter.recent](const Reading& reading) {
+                                                 [log = m_datalog.get(), id = meter.id, map = meter.map, recent = meter.recent,
+                                                  voltage = meter.voltage](const Reading& reading) {
+                                                     if (voltage) voltage->add(*map, reading.values, toLocal(reading.time), std::chrono::steady_clock::now());
                                                      recent->add(toLocal(reading.time), reading.values);
                                                      if (log) log->add(id, *map, reading);
                                                  });
@@ -277,6 +365,11 @@ void MeterService::update() {
         const auto logged = m_datalog ? m_datalog->interval(m.id).value_or(own) : own;
         m.worker->setInterval(watching && m.id == m_watched ? std::chrono::seconds(1) : std::min(own, logged));
     }
+    for (const auto& m : m_meters) collectVoltage(m);
+    if (const auto now = std::chrono::steady_clock::now(); m_voltageError.empty() || now >= m_voltageRetry) {
+        m_voltageRetry = now + std::chrono::seconds(10);
+        storeVoltage();
+    }
     auto& h = m_history;
     if (!h.download) return;
     const Meter* meter = find(h.meterId);
@@ -321,6 +414,11 @@ std::vector<MemoryInterval> MeterService::memory(const Meter& meter, LocalTime f
 
 void MeterService::retire(Meter& meter) {
     if (m_history.meterId == meter.id) stopHistory();
+    if (meter.voltage) {
+        meter.voltage->finish();
+        collectVoltage(meter);
+        storeVoltage();
+    }
     std::erase_if(m_retired, [](const auto& w) { return w->finished(); });
     if (!meter.worker) return;
     meter.worker->stop();

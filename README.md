@@ -4,7 +4,7 @@ Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Lin
 
 **Em desenvolvimento.** Já dá para cadastrar medidores CCK, Kron e Embrasul, ver as leituras ao vivo e
 registrar o consumo mensal. Nos CCK, também baixa o histórico do medidor e mostra em gráficos. O datalog grava as grandezas por
-algum tempo, para analisar uma instalação. Alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
+algum tempo, para analisar uma instalação. O Fasor avisa quando uma tensão sai das faixas do PRODIST: veja o [plano](PLANO.md).
 
 ## Usar
 
@@ -91,6 +91,21 @@ fica exato; sem ela, é o mínimo.
 A aba **Gráficos** do medidor mostra tensões, correntes, potências e as demais grandezas no último minuto, ou em até 1 hora. Com ela
 aberta, o medidor é lido a cada segundo; fora dela, no intervalo do cadastro. Nada disso é gravado: ao fechar o Fasor, o gráfico
 recomeça. Para gravar, use o Datalog.
+
+### Alertas de tensão
+
+O Fasor compara as tensões de cada medidor com as faixas do PRODIST (Módulo 8), conforme a **Tensão nominal** e as **Tensões lidas** do
+cadastro: confira os dois campos. Quando uma fase fica fora da faixa adequada por 5 segundos ou mais, em leituras seguidas:
+
+- a tensão aparece com `!` na lista, em amarelo (precária) ou vermelho (crítica), e o detalhe diz a que valor ela chegou;
+- o Fasor é destacado na barra de tarefas e, se você marcar a opção em **Alertas**, toca um som;
+- a ocorrência fica guardada em **Alertas**, com início, duração e valor extremo, e pode ser exportada em CSV.
+
+Uma ocorrência termina quando a tensão fica 1 minuto de volta na faixa. O Fasor só vê o que lê: um afundamento entre duas leituras não
+aparece. Para desligar o aviso em um medidor, desmarque **Alerta de tensão** no cadastro dele. Nos gráficos de tensão, a opção
+**Faixas do PRODIST** mostra os limites ao fundo.
+
+É um aviso, e não um laudo: os indicadores da norma (DRP e DRC) usam 1.008 médias de 10 minutos.
 
 ### Histórico (CCK)
 

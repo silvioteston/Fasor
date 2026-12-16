@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.8 LANGUAGES C CXX)
+project(Fasor VERSION 0.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -65,6 +65,9 @@ add_library(fasor_nucleo STATIC
     src/medidor/PolarityWatch.cpp
     src/medidor/RecentReadings.cpp
     src/medidor/TransformerRatio.cpp
+    src/medidor/VoltageLimits.cpp
+    src/medidor/VoltageWatch.cpp
+    src/app/Alarm.cpp
     src/app/Config.cpp
     src/app/Format.cpp
     src/app/KeepAwake.cpp
@@ -150,6 +153,7 @@ file(CONFIGURE OUTPUT ${FASOR_GERADOS}/Icone64.h
 
 add_library(fasor_ui STATIC
     src/ui/AboutView.cpp
+    src/ui/AlertsView.cpp
     src/ui/App.cpp
     src/ui/ConsumptionView.cpp
     src/ui/DatalogView.cpp
@@ -199,7 +203,7 @@ if(FASOR_TESTES)
     )
     FetchContent_MakeAvailable(doctest)
 
-    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp tests/test_dados.cpp tests/test_cck.cpp tests/test_datalog.cpp)
+    add_executable(fasor-testes tests/test_main.cpp tests/test_register_map.cpp tests/test_app.cpp tests/test_consumo.cpp tests/test_dados.cpp tests/test_cck.cpp tests/test_datalog.cpp tests/test_tensao.cpp)
     target_link_libraries(fasor-testes PRIVATE fasor_nucleo doctest::doctest)
     target_compile_definitions(fasor-testes PRIVATE FASOR_MAPAS="${CMAKE_SOURCE_DIR}/mapas")
     add_test(NAME unidade COMMAND fasor-testes)

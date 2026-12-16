@@ -374,7 +374,14 @@ void App::drawDatalogSession(const DatalogSession& session) {
         const bool bands = !v.plot.barStep.count() && v.plot.series.size() == 1;
         const float hint = ImGui::GetTextLineHeightWithSpacing() + px(4);
         if (v.plot.barStep.count()) mutedText((v.plot.unit + " a cada " + spanText(v.shownStep)).c_str());
-        else if (!v.plot.unit.empty()) mutedText(v.plot.unit.c_str());
+        else if (!v.plot.unit.empty()) {
+            ImGui::AlignTextToFramePadding();
+            mutedText(v.plot.unit.c_str());
+            auto shown = quantity == quantities.end() ? std::vector<Quantity::Item>{} : quantity->items;
+            if (v.phase >= 0 && v.phase < static_cast<int>(shown.size())) shown = {shown[static_cast<size_t>(v.phase)]};
+            const Meter* registered = m_service->find(meter.meter); // pode ter sido excluído depois
+            limitsToggle(v.plot, registered ? limitsOf(registered->config, shown) : std::nullopt);
+        }
         drawTimePlot("##datalog", v.plot, std::max(px(200), ImGui::GetContentRegionAvail().y - hint), std::exchange(v.fit, false));
         mutedText(bands ? "Linha: média. Faixa escura: média mais ou menos um desvio padrão. Faixa clara: da mínima à máxima."
                         : "Role para aproximar, arraste para mover e clique duas vezes para ver tudo.");

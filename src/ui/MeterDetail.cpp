@@ -121,6 +121,12 @@ void App::drawDetail(const Meter& meter) {
         ImGui::TextWrapped("%s.", warning.c_str());
         ImGui::PopStyleColor();
     }
+    if (const auto events = meter.voltageEvents(s); !events.empty()) {
+        const bool critical = std::any_of(events.begin(), events.end(), [](const VoltageEvent& e) { return e.worst == VoltageBand::Critical; });
+        ImGui::PushStyleColor(ImGuiCol_Text, bandColor(critical ? VoltageBand::Critical : VoltageBand::Precarious));
+        ImGui::TextWrapped("%s.", meter.voltageWarning(events, s).c_str());
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
 
     if (ImGui::BeginTabBar("abas")) {
