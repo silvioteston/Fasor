@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Tela "Datalog": as sessões gravadas e o gráfico de uma delas
 
 #include "app/Format.h"

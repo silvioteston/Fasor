@@ -1,7 +1,10 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Mapa de registradores: Embrasul linha básica
 #
 # Fonte: "Comunicação no MD4040/TR4020/MD30/CM4040/MD4060/MD50 - Mapa de memória", versão 2.4
-# (agosto/2022), e testes de bancada feitos com outro sistema. NÃO CONFERIDO ainda com o Fasor.
+# (agosto/2022), e testes de bancada. NÃO CONFERIDO ainda com o Fasor.
 #
 # Atenção ao protocolo: o manual descreve Modbus RTU dentro de UDP, que o Fasor não fala. Na bancada,
 # um MD30 com firmware VF1.45 respondeu também em Modbus TCP, e um TR4020 com VF6.23 não. Os demais

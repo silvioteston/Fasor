@@ -1,7 +1,9 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Mapa de registradores: multimedidores CCK (CCK7550 e CCK7200)
 #
-# Outros programas chamam esta mesma
-# ordem de bytes de BADC.
+# Este é também o arquivo de referência do formato:
 #
 # endereco  endereço Modbus absoluto (base 0) do primeiro registrador do parâmetro
 # tipo      float32, float32_par, int16, uint16, int32 ou uint32

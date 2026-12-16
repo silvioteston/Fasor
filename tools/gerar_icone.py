@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Gera recursos/fasor.ico, fasor.png e icone64.rgba. Requer Pillow. Só é preciso rodar para mudar o desenho.
 
 O desenho é um diagrama fasorial: três fases a 120 graus."""

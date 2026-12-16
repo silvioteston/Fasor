@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Abre o Fasor sobre uma pasta de dados e obedece a comandos da entrada padrão, um por linha.
 // Serve para testar a interface e gerar capturas de tela sem usar o mouse.
 //   fasor-roteiro PASTA [LARGURA ALTURA]

@@ -43,4 +43,6 @@ Feche o Fasor e extraia a versão nova por cima desta pasta, aceitando substitui
 pacote e não são alterados. Se você mudou algum arquivo da pasta mapas, guarde-o antes: ele é substituído.
 
 
-A versão e os contatos estão no botão "Sobre". As licenças das bibliotecas usadas estão em LICENCAS.txt.
+A versão e os contatos estão no botão "Sobre". O Fasor é software livre, sob a licença GNU GPL
+versão 3 (LICENSE.txt), sem nenhuma garantia. O código-fonte está em https://github.com/silvioteston/Fasor, e as licenças
+das bibliotecas, em LICENCAS.txt.

@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Roda a cada compilação e gera Versao.h a partir do Git.
 # Uso: cmake -DBASE=0.3 -DFONTES=<repo> -DGIT=<git> -DSAIDA=<Versao.h> -P Versao.cmake
 # A versão é BASE.N, em que N é o número de commits: cresce sozinha e é igual em qualquer computador.

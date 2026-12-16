@@ -1,7 +1,11 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Mapa de registradores: Kron Konect e Konect RW
 #
 # Fontes: "Protocolo MODBUS - Konect", revisão 2.1 (maio/2022), e o comportamento observado
-# por outro sistema nos dois modelos. NÃO CONFERIDO ainda com o Fasor em medidor real.
+# em medidores dos dois modelos. Lido com o Fasor em um medidor real, com carga em uma fase só:
+# NÃO CONFERIDO ainda com o visor.
 #
 # Endereço = o do manual menos 30001. O formato do arquivo está explicado em cck.yaml.
 #

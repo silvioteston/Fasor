@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Monta o pacote para distribuir: Fasor-<versão>-<sistema>-x64.zip ou .tar.gz, com a pasta Fasor dentro.
 # Uso: cmake --build <build> --config Release --target pacote
 # Só empacota código que está no commit. Para experimentar antes, defina a variável de ambiente FASOR_PACOTE_TESTE=1.
@@ -23,7 +26,11 @@ file(COPY ${EXECUTAVEL} DESTINATION ${PASTA})
 file(COPY ${FONTES}/mapas DESTINATION ${PASTA} FILE_PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ
      DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 file(READ ${FONTES}/recursos/LEIA-ME.txt LEIA_ME)
-set(LICENCAS "O Fasor usa as bibliotecas abaixo, cada uma com a sua licença.\n")
+file(COPY_FILE ${FONTES}/LICENSE ${PASTA}/LICENSE.txt)
+set(LICENCAS "O Fasor é software livre, sob a GNU General Public License, versão 3 (arquivo LICENSE.txt), sem nenhuma garantia.
+Copyright (C) 2026 Silvio Teston. Código-fonte: https://github.com/silvioteston/Fasor
+
+Ele usa as bibliotecas abaixo, cada uma com a sua licença.\n")
 foreach(ITEM "Dear ImGui=${IMGUI}/LICENSE.txt" "ImPlot=${IMPLOT}/LICENSE" "GLFW=${GLFW}/LICENSE.md" "yaml-cpp=${YAML}/LICENSE"
              "Fonte Roboto, do Google=${FONTES}/recursos/licencas/Apache-2.0.txt")
     string(REGEX MATCH "^([^=]+)=(.+)$" _ "${ITEM}")

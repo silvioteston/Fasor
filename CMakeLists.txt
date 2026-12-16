@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 cmake_minimum_required(VERSION 3.21)
 
 # Runtime estático no MSVC: o executável não depende do Visual C++ Redistributable.

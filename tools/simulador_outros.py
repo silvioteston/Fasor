@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Simula medidores Kron e Embrasul via Modbus TCP, com valores constantes.
 
 Os endereços estão escritos aqui a partir dos manuais, sem ler mapas/*.yaml: assim um erro no mapa

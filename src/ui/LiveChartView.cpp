@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Aba "Gráficos" do medidor: as leituras da última hora, ao vivo
 
 #include "app/Format.h"

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Lê um medidor pela linha de comando, para testar comunicação e mapas sem a interface.
 
 #include "cck/MemoryDownload.h"

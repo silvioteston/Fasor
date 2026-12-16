@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Janela "Sobre"
 
 #include "app/Paths.h"
@@ -68,6 +71,7 @@ void App::drawAbout() {
         {"Pasta", toUtf8(m_dir)},
         {"Desenvolvimento", "Silvio Teston (silvioteston@gmail.com)"},
         {"Coautoria", "Claude Opus 5.5 (Anthropic)"},
+        {"Licença", "GNU GPL versão 3. Software livre, sem nenhuma garantia. Código-fonte: github.com/silvioteston/Fasor"},
         {"Bibliotecas", "Dear ImGui, ImPlot, GLFW, SQLite, yaml-cpp e fonte Roboto"},
     };
     if (ImGui::BeginTable("dados", 2)) {

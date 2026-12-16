@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Simula um multimedidor CCK via Modbus TCP, para usar o Fasor sem equipamento.
 
 Só usa a biblioteca padrão. O layout dos registradores está escrito aqui de

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Leitor de teste do protocolo próprio da CCK (o que o SW CCK PC 6000 usa), porta TCP 5003.
+
+Interpretado pela observação do tráfego de rede, para interoperar com os medidores. Não é um documento do
+fabricante nem tem vínculo com ele.
 
 SOMENTE LEITURA: só monta os quatro pedidos observados numa captura do software. Não acrescente
 comandos por tentativa: algum pode zerar ou reprogramar o medidor.

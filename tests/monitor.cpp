@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Auxiliar do test_simulador.py: imprime as mudanças de estado de um MeterWorker.
 //   fasor-monitor MAPA PORTA INTERVALO_MS DURACAO_S [IDADE_MAXIMA_MS]
 

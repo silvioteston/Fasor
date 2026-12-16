@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Silvio Teston <silvioteston@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Testa o fasor-cli contra o simulador: python tests/test_simulador.py FASOR_CLI FASOR_MONITOR"""
 import datetime
 import math
