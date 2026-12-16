@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.9 LANGUAGES C CXX)
+project(Fasor VERSION 0.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -120,6 +120,7 @@ FetchContent_Declare(implot
     GIT_TAG 819f200639455a58b6b3d4156b70e4271aeb2d00 # 1.1
 )
 FetchContent_MakeAvailable(glfw imgui implot)
+set(OpenGL_GL_PREFERENCE LEGACY) # no Linux, a libGL.so.1: está em mais instalações que a libOpenGL.so.0
 find_package(OpenGL REQUIRED)
 
 add_library(imgui STATIC
@@ -191,6 +192,17 @@ if(MSVC)
 endif()
 add_custom_command(TARGET fasor POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/mapas $<TARGET_FILE_DIR:fasor>/mapas)
+
+if(UNIX) # para não depender da versão do GCC de quem usa
+    target_link_options(fasor PRIVATE -static-libstdc++ -static-libgcc $<$<CONFIG:Release>:-s>)
+endif()
+
+add_custom_target(pacote
+    COMMAND ${CMAKE_COMMAND} -DVERSAO_H=${FASOR_GERADOS}/Versao.h -DEXECUTAVEL=$<TARGET_FILE:fasor> -DFONTES=${CMAKE_SOURCE_DIR}
+        -DSAIDA=${CMAKE_BINARY_DIR}/pacotes -DWINDOWS=$<BOOL:${WIN32}> -DIMGUI=${imgui_SOURCE_DIR} -DIMPLOT=${implot_SOURCE_DIR}
+        -DGLFW=${glfw_SOURCE_DIR} -DYAML=${yaml-cpp_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/Pacote.cmake
+    COMMENT "Pacote para distribuir" VERBATIM)
+add_dependencies(pacote fasor)
 
 if(FASOR_TESTES)
     add_executable(fasor-roteiro tools/ui_roteiro.cpp)

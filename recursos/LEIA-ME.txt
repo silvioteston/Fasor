@@ -1,0 +1,44 @@
+FASOR
+Leitor de multimedidores de energia (CCK, Kron e Embrasul) via Modbus TCP.
+O Fasor só lê: nunca grava nada no medidor.
+
+
+ABRIR
+
+Windows 10 ou 11: extraia a pasta inteira do .zip para um disco local e abra o fasor.exe. Não abra de dentro do .zip.
+Se o Windows avisar que o aplicativo não é reconhecido, é porque o programa não tem assinatura digital: clique em
+"Mais informações" e em "Executar assim mesmo".
+
+Linux (Ubuntu 24.04, Debian 13 ou mais novos): tar xzf Fasor-*.tar.gz e depois ./Fasor/fasor
+
+Não use a pasta em rede ou sincronizada (OneDrive, Google Drive): o banco de dados pode se corromper.
+
+
+COMEÇAR
+
+1. Clique em "Novo medidor" e informe nome, modelo e IP. A leitura começa ao salvar.
+2. Confira a tensão nominal: é com ela que o Fasor avisa quando a tensão sai da faixa.
+3. Na aba Consumo, registre a leitura de abertura. No fim de cada mês, registre a nova leitura: o Fasor calcula os kWh
+   consumidos e gera o relatório para imprimir.
+
+Alguns medidores aceitam uma conexão por vez. Se der "conexão recusada", feche os outros programas que leem o medidor.
+
+
+SEUS DADOS
+
+Ficam nesta mesma pasta:
+  fasor.db     medidores, leituras, histórico e alertas
+  datalog.db   gravações do datalog
+  copias       uma cópia do fasor.db por dia de uso, as dez últimas
+  relatorios e exportados
+
+Para levar a outro computador ou guardar uma cópia, feche o Fasor e copie a pasta inteira.
+
+
+ATUALIZAR
+
+Feche o Fasor e extraia a versão nova por cima desta pasta, aceitando substituir os arquivos. Os seus dados não estão no
+pacote e não são alterados. Se você mudou algum arquivo da pasta mapas, guarde-o antes: ele é substituído.
+
+
+A versão e os contatos estão no botão "Sobre". As licenças das bibliotecas usadas estão em LICENCAS.txt.

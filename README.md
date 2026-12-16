@@ -168,6 +168,19 @@ o commit usado. "Com alterações locais" indica que havia mudanças fora do com
 
 O `fasor.exe` sai em `build-win\Release`, com a pasta `mapas` ao lado.
 
+### Pacote para distribuir
+
+Com tudo no commit, monte em uma pasta só para isso. O resultado sai em `build-pacote\pacotes`: um `.zip` com o programa, os mapas, o
+`LEIA-ME.txt` e as licenças das bibliotecas, sem nenhum dado de uso.
+
+```
+cmake -S . -B build-pacote -G "Visual Studio 17 2022" -A x64 -DFASOR_TESTES=OFF
+cmake --build build-pacote --config Release --target pacote
+```
+
+No Linux, sem o `-G` e o `-A`, sai um `.tar.gz`. Ele só abre em sistemas com a glibc igual ou mais nova que a 2.38 (Ubuntu 24.04,
+Debian 13), se compilado no Ubuntu 24.04.
+
 ## Ler um medidor pela linha de comando
 
 ```
