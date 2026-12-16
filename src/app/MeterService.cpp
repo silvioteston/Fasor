@@ -608,16 +608,19 @@ std::string MeterService::exportLog(int id, std::filesystem::path& file) const {
 std::string MeterService::exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file) {
     const Meter* meter = find(id);
     if (!meter) return "Medidor não encontrado";
-    std::string text = "\xEF\xBB\xBF" "data_hora;energia_kwh;demanda_kw";
+    std::string text = "\xEF\xBB\xBF" "data_hora;energia_kwh;demanda_15min_kw";
     for (size_t v = 1; v < kMemoryValues.size(); ++v) {
         const std::string column = kMemoryValues[v].column;
         text += ";" + (v < static_cast<size_t>(MemoryValue::Reactive1) ? column : column.substr(0, 9) + "_kvarh");
     }
     text += "\r\n";
     try {
-        for (const auto& i : memory(*meter, from, to)) {
-            const double energy = i[MemoryValue::Energy];
-            text += formatDateTime(i.start) + ";" + plainNumber(energy, 4) + ";" + plainNumber(energy * kIntervalsPerHour, 3);
+        const auto intervals = memory(*meter, from, to);
+        const auto demand = demandWindows(intervals);
+        size_t window = 0;
+        for (const auto& i : intervals) {
+            while (demand[window].start != quarterOf(i.start)) ++window; // a mesma demanda nas três linhas da janela
+            text += formatDateTime(i.start) + ";" + plainNumber(i[MemoryValue::Energy], 4) + ";" + plainNumber(demand[window][MemoryValue::Energy], 3);
             for (size_t v = 1; v < kMemoryValues.size(); ++v) text += ";" + plainNumber(i.values[v], 4);
             text += "\r\n";
         }

@@ -206,6 +206,40 @@ TEST_CASE("monitoramento desativado, por medidor e geral") {
     CHECK(!reloaded.find(first)->worker);
 }
 
+TEST_CASE("exportação do histórico com a demanda de 15 minutos") {
+    TempDir dir;
+    const auto start = parseDateTime("02/12/2026").value();
+    int id = 0;
+    {
+        Store store(dir.path);
+        auto config = sample();
+        config.monitored = false;
+        id = store.insertMeter(config);
+        std::vector<MemoryInterval> intervals;
+        for (int i = 0; i < 5; ++i) { // a segunda janela está incompleta
+            MemoryInterval m;
+            m.start = start + i * MassMemory::kStep;
+            m.values.fill(1);
+            m[MemoryValue::Energy] = 100 * (i + 1); // Wh, no secundário
+            intervals.push_back(m);
+        }
+        store.putMemory(id, intervals, 10, 1);
+    }
+    MeterService service(dir.path);
+    fs::path file;
+    REQUIRE(service.exportMemory(id, start, start + std::chrono::days(1), file).empty());
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("data_hora;energia_kwh;demanda_15min_kw;") != std::string::npos);
+    const auto has = [&](const std::string& time, double energy, const std::string& demand) {
+        return text.find("02/12/2026 " + time + ";" + plainNumber(energy, 4) + ";" + demand + ";") != std::string::npos;
+    };
+    CHECK(has("00:00:00", 1, plainNumber(24, 3))); // 1 + 2 + 3 kWh em um quarto de hora
+    CHECK(has("00:10:00", 3, plainNumber(24, 3)));
+    CHECK(has("00:15:00", 4, ""));
+    CHECK(has("00:20:00", 5, ""));
+}
+
 TEST_CASE("falha de gravação não altera o cadastro") {
     TempDir dir;
     MeterService service(dir.path);

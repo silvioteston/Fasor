@@ -95,7 +95,7 @@ O uso é analisar uma instalação por algum tempo, e não monitorar tudo o temp
 - A data vale pelo relógio do medidor. Avisa se ele estiver errado em 2 minutos ou mais e se houver intervalos sem registro, que
   vão para a observação da leitura. O usuário decide.
 - **Histórico:** baixa as 15 grandezas, dia a dia, a partir do último dia completo no banco. Se for interrompido, o que chegou fica.
-  Gráficos de 1, 7 ou 30 dias: consumo por hora ou dia, demanda de 5 min, tensões, correntes e DHT. Falhas aparecem vazias.
+  Gráficos de 1, 7 ou 30 dias: consumo por hora ou dia, demanda média de 15 min (como na fatura), tensões, correntes e DHT. Falhas aparecem vazias.
 - No banco ficam os valores do secundário e as relações informadas pelo medidor ao baixar. Uma leitura baixa só energia e tensão A.
 
 ### Alertas de tensão (PRODIST Módulo 8, Anexo 8.A)

@@ -4,6 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
+#include <limits>
+
 using namespace fasor;
 
 namespace {
@@ -70,6 +73,30 @@ TEST_CASE("intervalos sem registro") {
     CHECK(m.missingText(m.from()) == "02/12/2026 das 00:10 às 00:20; 02/12/2026 das 00:25 às 00:30");
     CHECK(m.missingSince(at("02/12/2026 00:20")) == 1);
     CHECK(m.missingText(at("02/12/2026 00:15")) == "02/12/2026 das 00:15 às 00:20; 02/12/2026 das 00:25 às 00:30");
+}
+
+TEST_CASE("demanda média de 15 minutos") {
+    const auto start = at("02/12/2026");
+    const auto step = MassMemory::kStep;
+    std::vector<MemoryInterval> v;
+    for (int i = 0; i < 12; ++i) v.push_back(interval(start + i * step, i + 1, 220)); // 1 + 2 + 3, 4 + 5 + 6...
+    v[4].values.fill(std::numeric_limits<double>::quiet_NaN());                       // sem registro em 00:15
+    v.erase(v.begin() + 7);                                                           // nunca baixado em 00:30
+    const auto d = demandWindows(v);
+    REQUIRE(d.size() == 4);
+    CHECK(d[0].start == start);
+    CHECK(d[0][MemoryValue::Energy] == 24); // 6 kWh em um quarto de hora
+    CHECK(std::isnan(d[0][MemoryValue::VoltageA]));
+    CHECK(std::isnan(d[1][MemoryValue::Energy]));
+    CHECK(std::isnan(d[2][MemoryValue::Energy]));
+    CHECK(d[3].start == at("02/12/2026 00:45"));
+    CHECK(d[3][MemoryValue::Energy] == 132);
+    // Começando no meio de uma janela, ela fica vazia, e as seguintes continuam alinhadas ao relógio.
+    const auto late = demandWindows({v.begin() + 1, v.begin() + 4});
+    REQUIRE(late.size() == 2);
+    CHECK(std::isnan(late[0][MemoryValue::Energy]));
+    CHECK(late[1].start == at("02/12/2026 00:15"));
+    CHECK(demandWindows({}).empty());
 }
 
 TEST_CASE("consumo por hora e extremos do histórico") {

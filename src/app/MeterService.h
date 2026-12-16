@@ -68,8 +68,6 @@ struct MemoryReading {
     std::string gaps;                // falhas no período, para constar na observação
 };
 
-inline constexpr double kIntervalsPerHour = std::chrono::hours(1) / MassMemory::kStep; // de energia para potência média
-
 // Download do histórico de um medidor
 struct HistoryStatus {
     bool running = false;

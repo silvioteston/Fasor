@@ -123,9 +123,12 @@ O CCK guarda os últimos 35 dias, de 5 em 5 minutos. Na aba **Histórico** do me
 do Fasor, o que leva uns 2 minutos. Das outras vezes, **Atualizar do medidor** traz só o que falta. O que já foi baixado continua
 no Fasor depois de o medidor apagar: para ter um histórico sem buracos, atualize pelo menos uma vez por mês.
 
-Os gráficos mostram 1, 7 ou 30 dias de consumo (por hora ou por dia), demanda média de 5 minutos, tensões, correntes e distorção
+Os gráficos mostram 1, 7 ou 30 dias de consumo (por hora ou por dia), demanda de 15 minutos, tensões, correntes e distorção
 harmônica. Passe o mouse para ver os valores, role para aproximar e arraste para mover. Períodos sem registro aparecem
 vazios, e as barras mais claras estão incompletas. **Exportar CSV** grava o período mostrado, na pasta `exportados`.
+
+A demanda é a potência ativa média, calculada pela energia consumida em cada 15 minutos (00, 15, 30 e 45), no relógio do medidor. Se faltar registro em parte deles, ela
+fica vazia. No CSV, as linhas são de 5 minutos, e as três de uma mesma janela trazem a mesma demanda.
 
 Enquanto baixa, a leitura ao vivo desse medidor fica suspensa: ele não atende as duas coisas ao mesmo tempo. O histórico serve
 para análise e não muda as leituras registradas.

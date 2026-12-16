@@ -20,19 +20,19 @@ struct Choice {
     std::vector<MemoryValue> values;
     const char* unit;
     int decimals;
-    double factor;  // sobre o valor guardado
     bool fromZero;
+    std::chrono::minutes step = MassMemory::kStep;
 };
 
 const std::vector<Choice>& choices() {
     using V = MemoryValue;
     static const std::vector<Choice> all{
-        {"Consumo", {V::Energy}, "kWh", 2, 1, true},
-        {"Demanda média de 5 min", {V::Energy}, "kW", 2, kIntervalsPerHour, true},
-        {"Tensões", {V::VoltageA, V::VoltageB, V::VoltageC}, "V", 1, 1, false},
-        {"Correntes", {V::CurrentA, V::CurrentB, V::CurrentC}, "A", 2, 1, true},
-        {"DHT de tensão", {V::ThdVoltageA, V::ThdVoltageB, V::ThdVoltageC}, "%", 2, 1, true},
-        {"DHT de corrente", {V::ThdCurrentA, V::ThdCurrentB, V::ThdCurrentC}, "%", 2, 1, true},
+        {"Consumo", {V::Energy}, "kWh", 2, true},
+        {"Demanda de 15 min", {V::Energy}, "kW", 2, true, kDemandWindow},
+        {"Tensões", {V::VoltageA, V::VoltageB, V::VoltageC}, "V", 1, false},
+        {"Correntes", {V::CurrentA, V::CurrentB, V::CurrentC}, "A", 2, true},
+        {"DHT de tensão", {V::ThdVoltageA, V::ThdVoltageB, V::ThdVoltageC}, "%", 2, true},
+        {"DHT de corrente", {V::ThdCurrentA, V::ThdCurrentB, V::ThdCurrentC}, "%", 2, true},
     };
     return all;
 }
@@ -157,8 +157,10 @@ void App::drawHistory(const Meter& meter) {
 
     // Resumo
     const auto& choice = choices()[static_cast<size_t>(h.quantity)];
-    const auto range = extremes(h.intervals, choice.values);
-    const auto number = [&](double value) { return formatNumber(value * choice.factor, choice.decimals) + " " + choice.unit; };
+    const bool demand = choice.step == kDemandWindow;
+    const auto values = demand ? demandWindows(h.intervals) : h.intervals;
+    const auto range = extremes(values, choice.values);
+    const auto number = [&](double value) { return formatNumber(value, choice.decimals) + " " + choice.unit; };
     if (!range) {
         ImGui::Spacing();
         mutedText(status.running ? "Este período ainda não chegou do medidor." : h.intervals.empty() ? "Sem dados neste período." : "Esta grandeza ainda não foi baixada neste período. Clique em Atualizar do medidor.");
@@ -170,6 +172,7 @@ void App::drawHistory(const Meter& meter) {
     plot.unit = choice.unit;
     plot.decimals = choice.decimals;
     plot.fromZero = choice.fromZero;
+    plot.step = choice.step;
     std::string summary;
     if (h.quantity == 0) {
         plot.barStep = h.days == 1 ? std::chrono::seconds(std::chrono::hours(1)) : std::chrono::seconds(days(1));
@@ -190,10 +193,10 @@ void App::drawHistory(const Meter& meter) {
         const bool phases = choice.values.size() > 1;
         // Um trecho que não foi baixado também interrompe a linha.
         std::vector<MemoryInterval> points;
-        for (const auto& i : h.intervals) {
-            if (!points.empty() && i.start - points.back().start > MassMemory::kStep) {
+        for (const auto& i : values) {
+            if (!points.empty() && i.start - points.back().start > choice.step) {
                 MemoryInterval empty;
-                empty.start = points.back().start + MassMemory::kStep;
+                empty.start = points.back().start + choice.step;
                 points.push_back(empty);
             }
             points.push_back(i);
@@ -201,10 +204,11 @@ void App::drawHistory(const Meter& meter) {
         for (const auto& i : points) plot.times.push_back(i.start);
         for (size_t s = 0; s < choice.values.size(); ++s) {
             TimeSeries series{phases ? kPhases[s] : choice.name, {}, color::series[s]};
-            for (const auto& i : points) series.values.push_back(i[choice.values[s]] * choice.factor);
+            for (const auto& i : points) series.values.push_back(i[choice.values[s]]);
             plot.series.push_back(std::move(series));
         }
-        const auto point = [&](const Extremes::Point& p) { return number(p.value) + (phases ? std::string(", ") + kPhases[p.series] : "") + ", " + when(p.at); };
+        const auto point = [&](const Extremes::Point& p) { return number(p.value) + (phases ? std::string(", ") + kPhases[p.series] : "") + ", " +
+                   (demand ? formatDate(p.at).substr(0, 5) + " das " + formatDateTime(p.at).substr(11, 5) + " às " + formatDateTime(p.at + choice.step).substr(11, 5) : when(p.at)); };
         summary = "Máxima: " + point(range->highest) + ".  Mínima: " + point(range->lowest) + ".  Média: " + number(range->mean) + ".";
     }
     ImGui::TextUnformatted(summary.c_str());

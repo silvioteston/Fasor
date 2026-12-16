@@ -1,6 +1,7 @@
 #include "cck/MemoryStats.h"
 
 #include <cmath>
+#include <limits>
 
 namespace fasor {
 
@@ -16,6 +17,28 @@ std::vector<EnergyBar> energyBars(const std::vector<MemoryInterval>& intervals, 
     }
     for (auto& b : bars) b.partial = b.intervals < step / MassMemory::kStep;
     return bars;
+}
+
+std::vector<MemoryInterval> demandWindows(const std::vector<MemoryInterval>& intervals) {
+    std::vector<MemoryInterval> windows;
+    int count = 0;
+    const auto close = [&] {
+        if (windows.empty()) return;
+        auto& energy = windows.back()[MemoryValue::Energy];
+        energy = count == kDemandWindow / MassMemory::kStep ? energy * (std::chrono::hours(1) / kDemandWindow) : std::numeric_limits<double>::quiet_NaN();
+    };
+    for (const auto& i : intervals) { // em ordem
+        if (const auto start = quarterOf(i.start); windows.empty() || windows.back().start != start) {
+            close();
+            windows.emplace_back().start = start;
+            windows.back()[MemoryValue::Energy] = 0;
+            count = 0;
+        }
+        windows.back()[MemoryValue::Energy] += i[MemoryValue::Energy]; // um intervalo sem registro (NaN) esvazia a janela
+        ++count;
+    }
+    close();
+    return windows;
 }
 
 std::optional<Extremes> extremes(const std::vector<MemoryInterval>& intervals, const std::vector<MemoryValue>& values) {
