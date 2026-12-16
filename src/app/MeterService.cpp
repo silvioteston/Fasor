@@ -19,11 +19,20 @@ namespace {
 // Entre o tempo real e o acumulador passa pouco: o consumo desse tempo não é descontado.
 constexpr std::chrono::seconds kMemoryWait{40};
 
+constexpr const char* kDisabled = "Monitoramento desativado. Para voltar a ler este medidor, marque-o na lista";
+
 } // namespace
 
 MeterSnapshot Meter::snapshot() const {
     if (worker) return worker->snapshot();
     MeterSnapshot s;
+    if (!config.monitored) {
+        s.state = MeterState::Disabled;
+        s.message = kDisabled;
+        s.last = beforeDisabled.last;
+        s.lastAt = beforeDisabled.lastAt;
+        return s;
+    }
     s.state = MeterState::Offline;
     s.message = "Mapa de registradores '" + config.map + "' não encontrado na pasta mapas";
     return s;
@@ -207,6 +216,8 @@ void MeterService::start(Meter& meter) {
     for (const auto& entry : m_maps)
         if (entry.key == c.map) meter.map = entry.map;
     if (!meter.map) return;
+    if (!meter.recent) meter.recent = std::make_shared<RecentReadings>(); // ao reativar, o gráfico da última hora continua
+    if (!c.monitored) return;
     MeterConnection connection;
     connection.host = c.host;
     connection.port = static_cast<uint16_t>(c.port);
@@ -214,7 +225,6 @@ void MeterService::start(Meter& meter) {
     connection.timeoutMs = meter.map->timeoutMs;
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
-    meter.recent = std::make_shared<RecentReadings>();
     if (const auto limits = limitsOf(c, "v_a"); limits && c.voltageAlerts) meter.voltage = std::make_shared<VoltageWatch>(*limits, std::chrono::seconds(c.intervalS));
     meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation,
                                                  [log = m_datalog.get(), id = meter.id, map = meter.map, recent = meter.recent,
@@ -229,6 +239,7 @@ std::string MeterService::startMemory(int id, LocalTime from) {
     stopMemory();
     const Meter* meter = find(id);
     if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    if (!meter->config.monitored) return kDisabled;
     if (m_history.meterId == id && m_history.download) return "Aguarde: o histórico deste medidor está sendo baixado";
     if (meter->worker) meter->worker->setPaused(true);
     m_memory.meterId = id;
@@ -329,6 +340,7 @@ std::string MeterService::storeMemory(const Meter& meter, const std::vector<Memo
 std::string MeterService::startHistory(int id) {
     const Meter* meter = find(id);
     if (!meter || !meter->map || !meter->map->memoryPort) return "O Fasor não lê a memória de massa deste modelo";
+    if (!meter->config.monitored) return kDisabled;
     if (m_history.download) return "Já há um histórico sendo baixado";
     if (!meter->snapshot().last) return "O medidor ainda não respondeu";
     LocalTime from{}; // o que o medidor não tem mais é pulado
@@ -356,6 +368,7 @@ void MeterService::stopHistory() {
 }
 
 void MeterService::update() {
+    std::erase_if(m_retired, [](const auto& w) { return w->finished(); }); // é o que fecha a conexão com o medidor
     std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
     // Durante um datalog ou com o gráfico ao vivo aberto, o medidor é lido no menor dos intervalos.
     const bool watching = std::chrono::steady_clock::now() - m_watchedAt < std::chrono::seconds(2);
@@ -419,7 +432,6 @@ void MeterService::retire(Meter& meter) {
         collectVoltage(meter);
         storeVoltage();
     }
-    std::erase_if(m_retired, [](const auto& w) { return w->finished(); });
     if (!meter.worker) return;
     meter.worker->stop();
     m_retired.push_back(std::move(meter.worker));
@@ -484,6 +496,43 @@ std::string MeterService::remove(int id) {
     return {};
 }
 
+std::string MeterService::setMonitored(int id, bool on) {
+    Meter* meter = mutableFind(id);
+    if (!meter) return "Medidor não encontrado";
+    if (meter->config.monitored == on) return {};
+    if (!on && m_datalog && m_datalog->recording(id)) return meter->config.name + " está em um datalog. Pare o datalog antes de desativar";
+    auto config = meter->config;
+    config.monitored = on;
+    try {
+        m_store.updateMeter(id, config);
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    if (on) {
+        meter->config = std::move(config);
+        start(*meter);
+        return {};
+    }
+    if (m_memory.meterId == id) stopMemory();
+    meter->beforeDisabled = meter->snapshot();
+    retire(*meter);
+    meter->voltage.reset();
+    meter->config = std::move(config);
+    return {};
+}
+
+std::string MeterService::setAllMonitored(bool on) {
+    std::string recording;
+    for (const auto& m : m_meters) {
+        if (!on && m_datalog && m_datalog->recording(m.id)) {
+            recording += (recording.empty() ? "" : ", ") + m.config.name;
+            continue;
+        }
+        if (auto error = setMonitored(m.id, on); !error.empty()) return error;
+    }
+    return recording.empty() ? "" : "Continuam ativos, por estarem em um datalog: " + recording;
+}
+
 std::string MeterService::putClosing(int id, const Closing& closing) {
     Meter* meter = mutableFind(id);
     if (!meter) return "Medidor não encontrado";
@@ -520,6 +569,10 @@ BatchResult MeterService::registerAll(const Month& month) {
     BatchResult result;
     for (auto& m : m_meters) {
         if (!m.log.pending(month)) continue;
+        if (!m.config.monitored) {
+            result.disabled.push_back(m.config.name);
+            continue;
+        }
         auto closing = m.liveClosing();
         if (!closing) {
             result.offline.push_back(m.config.name);
@@ -589,7 +642,8 @@ std::string MeterService::startDatalog(const std::string& name, const std::vecto
     DatalogPlan plan{trimmed(name), window, reading, duration, {}};
     if (plan.name.empty()) return "Dê um nome ao datalog";
     for (const int id : meters)
-        if (const Meter* m = find(id); m && m->map) plan.targets.push_back({id, m->config.name, m->map});
+        if (const Meter* m = find(id); m && !m->config.monitored) return "O monitoramento de " + m->config.name + " está desativado";
+        else if (m && m->map) plan.targets.push_back({id, m->config.name, m->map});
     if (plan.targets.empty()) return "Escolha pelo menos um medidor";
     if (reading.count() < 1 || reading > window) return "O intervalo de leitura não pode ser maior que o do resumo";
     try {

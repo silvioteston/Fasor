@@ -444,9 +444,14 @@ void App::drawDatalogForm() {
         ImGui::PopStyleColor();
         for (const auto& m : meters) {
             ImGui::PushID(m.id);
-            ImGui::BeginDisabled(!m.map);
+            if (!m.config.monitored) f.meters[m.id] = false;
+            ImGui::BeginDisabled(!m.map || !m.config.monitored);
             ImGui::Checkbox(m.config.name.c_str(), &f.meters[m.id]);
             ImGui::EndDisabled();
+            if (!m.config.monitored) {
+                ImGui::SameLine();
+                mutedText("(desativado)");
+            }
             if (!m.config.campus.empty()) {
                 ImGui::SameLine();
                 mutedText(m.config.campus.c_str());

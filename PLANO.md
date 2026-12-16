@@ -31,7 +31,7 @@ fasor/
 ## Escopo da versão 1
 
 ### Cadastro
-- Nome, campus, local, modelo, IP ou nome do host, porta, unit ID, RTC, RTP, tensão nominal
+- Nome, campus (texto livre, com os já cadastrados como sugestão), local, modelo, IP ou nome do host, porta, unit ID, RTC, RTP, tensão nominal
   e intervalo de leitura (1 s a 1 h; padrão: 10 s).
 - RTC e RTP são lidas do medidor. As do cadastro só valem se ele não tiver nada programado, com aviso.
 - Tipo de tensão lida: fase-neutro (padrão) ou fase-fase.
@@ -40,6 +40,8 @@ fasor/
 
 ### Telas
 - **Lista:** medidores por campus, com status, tensões, potência e alertas.
+- **Monitoramento:** uma caixa por medidor, na lista, e uma geral. Desativar fecha a conexão e fica gravado. Não vale para quem está
+  em datalog, e não muda a cobrança: a leitura do mês continua pendente.
 - **Detalhe:** todas as leituras do medidor.
 - **Gráficos:** independentes por medidor, ao vivo (última hora, em memória, com leitura de 1 s enquanto a aba está aberta) ou a
   partir do datalog. Os de tensão mostram as faixas do PRODIST ao fundo, e o usuário pode escondê-las.

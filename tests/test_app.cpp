@@ -155,6 +155,57 @@ TEST_CASE("serviço cadastra, altera, exclui e recarrega") {
     CHECK(reloaded.meters()[0].config.name == "Zona norte");
 }
 
+TEST_CASE("monitoramento desativado, por medidor e geral") {
+    TempDir dir;
+    std::map<std::string, std::string> errors;
+    int first = 0, second = 0;
+    {
+        MeterService service(dir.path);
+        auto config = sample();
+        config.name = "A";
+        first = service.save(0, config, errors);
+        config.name = "B";
+        second = service.save(0, config, errors);
+        REQUIRE(service.find(second)->worker);
+
+        CHECK(service.setMonitored(first, false).empty());
+        CHECK(!service.find(first)->worker);
+        CHECK(service.find(first)->snapshot().state == MeterState::Disabled);
+        CHECK(service.find(second)->snapshot().state != MeterState::Disabled);
+
+        // Editar o cadastro não volta a ativar.
+        auto edited = service.find(first)->config;
+        edited.location = "Sala 2";
+        CHECK(service.save(first, edited, errors) == first);
+        CHECK(!service.find(first)->worker);
+
+        // Continua pendente, mas separado de quem não respondeu.
+        const auto batch = service.registerAll({2025, 11});
+        CHECK(batch.disabled == std::vector<std::string>{"A"});
+        CHECK(batch.offline == std::vector<std::string>{"B"});
+
+        // O datalog não aceita um desativado, e quem está nele não pode ser desativado.
+        int session = 0;
+        const auto start = [&](int id) { return service.startDatalog("x", {id}, std::chrono::seconds(60), std::chrono::seconds(1), std::chrono::seconds(0), session); };
+        CHECK(start(first).find("desativado") != std::string::npos);
+        REQUIRE(start(second).empty());
+        CHECK(service.setMonitored(second, false).find("datalog") != std::string::npos);
+        CHECK(service.setAllMonitored(true).empty());
+        CHECK(service.find(first)->worker);
+        CHECK(service.setAllMonitored(false).find("datalog: B") != std::string::npos);
+        CHECK(!service.find(first)->worker);
+        CHECK(service.find(second)->worker);
+        service.datalog()->stop(session);
+        CHECK(service.setAllMonitored(false).empty());
+        CHECK(!service.find(second)->worker);
+    }
+    MeterService reloaded(dir.path);
+    CHECK(reloaded.find(first)->snapshot().state == MeterState::Disabled);
+    CHECK(reloaded.setMonitored(second, true).empty());
+    CHECK(reloaded.find(second)->worker);
+    CHECK(!reloaded.find(first)->worker);
+}
+
 TEST_CASE("falha de gravação não altera o cadastro") {
     TempDir dir;
     MeterService service(dir.path);

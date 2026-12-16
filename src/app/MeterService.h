@@ -27,10 +27,11 @@ struct Meter {
     int id = 0; // o do banco de dados
     MeterConfig config;
     std::shared_ptr<const RegisterMap> map; // nulo se o mapa não existe mais
-    std::unique_ptr<MeterWorker> worker;    // nulo se não há mapa
+    std::unique_ptr<MeterWorker> worker;    // nulo se não há mapa ou o monitoramento está desativado
+    MeterSnapshot beforeDisabled;           // a última situação, para as telas manterem os valores
     ConsumptionLog log;                     // histórico mensal de consumo
     std::shared_ptr<RecentReadings> recent; // nulo se não há mapa
-    std::shared_ptr<VoltageWatch> voltage;  // nulo se não há mapa ou o alerta está desligado
+    std::shared_ptr<VoltageWatch> voltage;  // nulo se não há mapa, ou o alerta ou o monitoramento está desativado
 
     MeterSnapshot snapshot() const;
     // Chamar a cada quadro nas telas que mostram ou registram a leitura atual.
@@ -52,6 +53,7 @@ struct BatchResult {
     int registered = 0;
     std::vector<std::string> review;  // "nome: motivo", para registrar um a um
     std::vector<std::string> offline; // nomes
+    std::vector<std::string> disabled; // nomes: sem monitoramento, não há leitura para registrar
     std::vector<std::string> fallback; // registrados com a RTC ou RTP do cadastro
 };
 
@@ -94,6 +96,10 @@ public:
     int save(int id, MeterConfig config, std::map<std::string, std::string>& errors);
     // Retorna a mensagem de erro, ou vazio.
     std::string remove(int id);
+    // Desativar encerra a leitura e a conexão, o que libera o medidor para outros programas. Fica gravado. Um medidor
+    // em datalog não pode ser desativado. Retornam a mensagem de erro, ou vazio.
+    std::string setMonitored(int id, bool on);
+    std::string setAllMonitored(bool on); // os que estão em datalog continuam, e a mensagem diz quais
 
     // Consumo mensal. As que retornam texto devolvem a mensagem de erro, ou vazio.
     std::string putClosing(int id, const Closing& closing);

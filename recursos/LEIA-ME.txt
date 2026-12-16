@@ -23,6 +23,8 @@ COMEÇAR
 
 Alguns medidores aceitam uma conexão por vez. Se der "conexão recusada", feche os outros programas que leem o medidor.
 
+Para parar de ler um medidor, desmarque a caixa ao lado dele na lista. "Monitorar todos" vale para a lista inteira.
+
 
 SEUS DADOS
 

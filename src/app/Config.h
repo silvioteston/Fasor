@@ -35,6 +35,7 @@ struct MeterConfig {
     int intervalS = 10; // 1 s a 1 h
     bool voltageAlerts = true; // pelas faixas do PRODIST
     int memoryPort = 5003; // da memória de massa, nos modelos em que o app a lê
+    bool monitored = true; // falso: o app não se conecta a ele
 
     bool operator==(const MeterConfig&) const = default;
 };

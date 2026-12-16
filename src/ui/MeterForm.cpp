@@ -42,6 +42,24 @@ public:
         end(key, help);
     }
 
+    // Texto livre, com uma lista de sugestões na seta ao lado.
+    void textWithOptions(const char* label, const char* key, std::string& value, const std::vector<std::string>& options) {
+        begin(label);
+        const float width = ImGui::GetContentRegionAvail().x, arrow = ImGui::GetFrameHeight();
+        ImGui::SetNextItemWidth(width - arrow);
+        ImGui::InputText(id(key), &value);
+        ImGui::SameLine(0, 0);
+        ImGui::BeginDisabled(options.empty());
+        ImGui::SetNextWindowSizeConstraints({width, 0}, {width, ImGui::GetTextLineHeightWithSpacing() * 10});
+        if (ImGui::BeginCombo((std::string(id(key)) + "_opcoes").c_str(), "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            for (const auto& option : options)
+                if (ImGui::Selectable(option.c_str(), option == value)) value = option;
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        end(key);
+    }
+
     void integer(const char* label, const char* key, int& value, const char* help = nullptr) {
         begin(label);
         ImGui::InputInt(id(key), &value, 0);
@@ -104,7 +122,10 @@ void App::drawForm() {
     if (section("Identificação")) {
         if (first) ImGui::SetKeyboardFocusHere();
         f.text("Nome", "nome", c.name);
-        f.text("Campus", "campus", c.campus);
+        std::vector<std::string> campuses; // os já cadastrados: a lista de medidores vem em ordem de campus
+        for (const auto& m : m_service->meters())
+            if (!m.config.campus.empty() && (campuses.empty() || campuses.back() != m.config.campus)) campuses.push_back(m.config.campus);
+        f.textWithOptions("Campus", "campus", c.campus, campuses);
         f.text("Local", "local", c.location);
         ImGui::EndTable();
     }

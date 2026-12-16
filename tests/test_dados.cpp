@@ -49,6 +49,7 @@ MeterConfig meter(const std::string& name) {
     m.intervalS = 60;
     m.memoryPort = 5013;
     m.voltageAlerts = false;
+    m.monitored = false;
     return m;
 }
 
@@ -290,9 +291,10 @@ TEST_CASE("banco da versão 1 é convertido, com uma cópia antes") {
     CHECK(log.closings()[1].edit->text() == "energia ativa consumida de 105,000 para 110,000");
     CHECK(!log.closings()[0].edit);
     CHECK(log.closings()[2].consumption[0] == 40);
-    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-4.db"));
+    CHECK(fs::exists(dir.path / "copias" / "antes-da-versao-5.db"));
     CHECK(store.notices().empty());
     CHECK(store.meters()[0].config.memoryPort == 5003);
+    CHECK(store.meters()[0].config.monitored);
     CHECK(Store(dir.path).log(3).closings().size() == 3); // só converte uma vez
 }
 

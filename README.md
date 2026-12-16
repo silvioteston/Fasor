@@ -30,6 +30,16 @@ Fasor lê no mínimo a cada 30 segundos.
 Se uma fase fica com potência negativa por mais de dois minutos, o Fasor avisa que o TC pode estar invertido. Se a
 instalação tem geração, informe no cadastro: com solar, o aviso só vale à noite; com gerador ou bateria, não há aviso.
 
+### Ativar e desativar o monitoramento
+
+Na tela principal, a caixa ao lado de cada medidor liga e desliga a leitura dele, e **Monitorar todos** faz isso com a lista inteira.
+Com o monitoramento desativado, o Fasor fecha a conexão com o medidor, o que o libera para outro programa. A escolha vale também
+depois de fechar e abrir o Fasor.
+
+Um medidor desativado não gera alertas, e a leitura do mês dele continua pendente: ative-o para registrar, ou digite o valor do visor.
+Quem está em um datalog só pode ser desativado depois de parar a gravação. Isso não muda a cobrança: para parar de faturar, veja
+[Pausar a cobrança](#pausar-a-cobrança).
+
 ### Medidores
 
 | Medidor | Situação |

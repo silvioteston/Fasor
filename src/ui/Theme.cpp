@@ -127,6 +127,7 @@ const char* stateName(MeterState state) {
         case MeterState::Online:      return "Online";
         case MeterState::Offline:     return "Sem resposta";
         case MeterState::ModbusError: return "Erro Modbus";
+        case MeterState::Disabled:    return "Desativado";
     }
     return "";
 }
@@ -137,6 +138,7 @@ ImVec4 stateColor(MeterState state) {
         case MeterState::Online:      return color::good;
         case MeterState::Offline:     return color::bad;
         case MeterState::ModbusError: return color::warning;
+        case MeterState::Disabled:    return color::muted;
     }
     return color::muted;
 }

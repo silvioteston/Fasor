@@ -162,6 +162,7 @@ private:
     std::optional<std::chrono::steady_clock::time_point> m_batchUntil;
     std::string m_batchMessage;
     bool m_batchFailed = false;
+    std::string m_monitorError; // ao ativar ou desativar medidores
     bool m_exit = false;
 };
 

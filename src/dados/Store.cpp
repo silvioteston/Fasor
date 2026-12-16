@@ -13,7 +13,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kVersion = 4; // ao mudar as tabelas, acrescentar um passo em Store::Store
+constexpr int kVersion = 5; // ao mudar as tabelas, acrescentar um passo em Store::Store
 constexpr size_t kBackups = 10;
 
 // Versão 1: não mudar, porque há bancos criados com ela. As colunas de energia seguem kEnergies. STRICT impede gravar texto em coluna de número.
@@ -164,7 +164,10 @@ CREATE INDEX ocorrencias_tensao_inicio ON ocorrencias_tensao (inicio);
 CREATE TABLE preferencias (chave TEXT PRIMARY KEY, valor TEXT NOT NULL) STRICT, WITHOUT ROWID;
 )";
 
-constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria, alerta_tensao";
+// Versão 5: medidores com o monitoramento desativado.
+constexpr const char* kVersion5 = "ALTER TABLE medidores ADD COLUMN monitorado INTEGER NOT NULL DEFAULT 1";
+
+constexpr const char* kMeterColumns = "nome, campus, local, mapa, modelo, host, porta, unit, rtc, rtp, sistema, tensao_referencia, tensao_lida, intervalo_s, geracao, porta_memoria, alerta_tensao, monitorado";
 
 std::string closingColumns() {
     std::string text = "tipo, ano, mes, lida_em, origem, fator, fator_origem, reset, observacao";
@@ -201,7 +204,8 @@ std::string now() { return isoDateTime(toLocal(std::chrono::system_clock::now())
 
 void bindMeter(Statement& s, const MeterConfig& m) {
     s.bind(m.name).bind(m.campus).bind(m.location).bind(m.map).bind(m.model).bind(m.host).bind(m.port).bind(m.unit).bind(m.rtc).bind(m.rtp)
-        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation)).bind(m.memoryPort).bind(m.voltageAlerts ? 1 : 0);
+        .bind(m.system).bind(m.referenceV).bind(voltageKindName(m.voltageKind)).bind(m.intervalS).bind(generationName(m.generation)).bind(m.memoryPort).bind(m.voltageAlerts ? 1 : 0)
+        .bind(m.monitored ? 1 : 0);
 }
 
 MeterConfig readMeter(Statement& s) {
@@ -223,6 +227,7 @@ MeterConfig readMeter(Statement& s) {
     m.generation = generationFrom(s.text());
     m.memoryPort = static_cast<int>(s.integer());
     m.voltageAlerts = s.integer() != 0;
+    m.monitored = s.integer() != 0;
     if (const auto errors = validate(m); !errors.empty())
         throw std::runtime_error("Cadastro inválido do medidor '" + m.name + "': " + errors.begin()->second);
     return m;
@@ -333,6 +338,7 @@ Store::Store(const fs::path& dir) : m_dir(dir), m_db(dir / "fasor.db") {
     if (version < 2) m_db.run(kVersion2);
     if (version < 3) m_db.run(kVersion3);
     if (version < 4) m_db.run(kVersion4);
+    if (version < 5) m_db.run(kVersion5);
     if (version == 0) importLegacy();
     m_db.run("PRAGMA user_version = " + std::to_string(kVersion));
     t.commit();

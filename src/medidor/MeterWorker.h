@@ -16,6 +16,7 @@ enum class MeterState {
     Online,
     Offline,     // sem resposta, recusado ou queda de conexão
     ModbusError, // responde, mas com código de erro
+    Disabled,    // monitoramento desativado pelo usuário: não há leitor
 };
 
 struct MeterSnapshot {
