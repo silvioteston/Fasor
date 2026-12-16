@@ -2,7 +2,7 @@
 // Serve para testar a interface e gerar capturas de tela sem usar o mouse.
 //   fasor-roteiro PASTA [LARGURA ALTURA]
 //     clique X Y | digite TEXTO | tecla Tab|Enter|Escape|Backspace|Delete|Home|End|CtrlA
-//     rolar LINHAS | espere SEGUNDOS | captura ARQUIVO.ppm | sair
+//     rolar LINHAS | espere SEGUNDOS | captura ARQUIVO.ppm | fechar | sair
 
 #include "ui/App.h"
 #include "ui/Window.h"
@@ -97,6 +97,9 @@ int main(int argc, char** argv) {
             out << "P6\n" << w << ' ' << h << "\n255\n";
             for (int y = h - 1; y >= 0; --y)
                 out.write(reinterpret_cast<const char*>(&pixels[static_cast<size_t>(y) * static_cast<size_t>(w) * 3]), w * 3);
+        } else if (command == "fechar") { // como o X da janela
+            app.requestExit();
+            frames(3);
         } else if (command == "sair") {
             break;
         } else if (!command.empty()) {

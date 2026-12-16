@@ -27,7 +27,12 @@ int main() {
     try {
         fasor::ui::Window window("Fasor", 1180, 760);
         fasor::ui::App app(fasor::executableDir());
-        while (!window.shouldClose() && !app.wantsExit()) {
+        while (!app.wantsExit()) {
+            if (window.shouldClose()) {
+                window.keepOpen();
+                app.requestExit();
+                continue;
+            }
             if (!window.beginFrame(0.05)) continue;
             app.frame();
             window.endFrame();

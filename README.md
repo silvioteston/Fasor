@@ -3,8 +3,8 @@
 Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Linux. Sem instalador.
 
 **Em desenvolvimento.** Já dá para cadastrar medidores CCK, Kron e Embrasul, ver as leituras ao vivo e
-registrar o consumo mensal. Nos CCK, também baixa o histórico do medidor e mostra em gráficos. Datalog, gráficos ao vivo e
-alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
+registrar o consumo mensal. Nos CCK, também baixa o histórico do medidor e mostra em gráficos. O datalog grava as grandezas por
+algum tempo, para analisar uma instalação. Gráficos ao vivo e alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
 
 ## Usar
 
@@ -98,6 +98,22 @@ vazios, e as barras mais claras estão incompletas. **Exportar CSV** grava o per
 
 Enquanto baixa, a leitura ao vivo desse medidor fica suspensa: ele não atende as duas coisas ao mesmo tempo. O histórico serve
 para análise e não muda as leituras registradas.
+
+### Datalog
+
+Para analisar uma instalação por algumas horas ou dias, clique em **Datalog** e em **Novo datalog**. Escolha os medidores, de quanto
+em quanto tempo resumir (1 minuto a 1 hora), o intervalo de leitura (a partir de 1 segundo) e a duração.
+
+- Cada resumo guarda média, mínima, máxima e desvio padrão de todas as grandezas. Das energias, o primeiro e o último valor.
+- O gráfico de uma fase mostra a média como linha, a faixa de um desvio padrão e a faixa da mínima à máxima. Em **Detalhe**, junte os
+  resumos em outros maiores, até 1 dia.
+- O Fasor precisa ficar aberto, e pode ficar minimizado. Enquanto grava, o computador não suspende sozinho (no Linux, se
+  houver `systemd-inhibit`). Ao fechar e abrir de novo, a gravação continua, com um vazio no meio.
+- Um afundamento mais curto que o intervalo entre duas leituras pode não aparecer, nem na mínima.
+- **Exportar CSV** grava todas as grandezas do medidor, no detalhe escolhido, na pasta `exportados`.
+
+As sessões ficam no `datalog.db`, ao lado do `fasor.db`: com resumos de 1 minuto, uns 2,5 MB por dia e por medidor. Ele não entra na
+cópia diária da pasta `copias`.
 
 ## Compilar
 

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -29,13 +30,16 @@ struct MeterSnapshot {
 class MeterWorker {
 public:
     MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection, std::chrono::milliseconds interval,
-                Generation generation = Generation::None);
+                Generation generation = Generation::None, std::function<void(const Reading&)> onReading = {});
 
     MeterSnapshot snapshot() const;
 
     // Adianta a próxima leitura se a última tiver mais que maxAge. Pode ser chamada a cada quadro da
     // interface. Só vale com o medidor online: fora do ar, quem decide quando insistir é a própria thread.
     void keepFresh(std::chrono::milliseconds maxAge);
+
+    // Pode ser chamada a cada quadro: só age se o intervalo mudar.
+    void setInterval(std::chrono::milliseconds interval);
 
     // Suspende as leituras, mantendo a última. Ao voltar, lê na mesma hora.
     void setPaused(bool paused);
@@ -46,13 +50,15 @@ public:
     bool finished() const { return m_finished; }
 
 private:
-    void run(std::stop_token stop, std::chrono::milliseconds interval);
+    void run(std::stop_token stop);
 
     MeterReader m_reader;
     PolarityWatch m_polarity;
+    std::function<void(const Reading&)> m_onReading; // chamada na thread do leitor, a cada leitura boa
     mutable std::mutex m_mutex;
     std::condition_variable_any m_wake;
     MeterSnapshot m_snapshot;
+    std::chrono::milliseconds m_interval;
     bool m_refresh = false, m_paused = false;
     std::atomic<bool> m_finished = false;
     std::jthread m_thread; // por último: para antes de os outros membros serem destruídos

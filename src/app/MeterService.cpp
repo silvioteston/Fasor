@@ -78,6 +78,11 @@ std::string Meter::suppliedWarning(const Closing& c) const {
 
 MeterService::MeterService(std::filesystem::path dir) : m_dir(std::move(dir)), m_store(m_dir) {
     loadMaps();
+    try {
+        m_datalog = std::make_unique<Datalog>(m_dir / "datalog.db");
+    } catch (const std::exception& e) {
+        m_datalogError = std::string("O datalog não está disponível. ") + e.what();
+    }
     for (auto& stored : m_store.meters()) {
         Meter meter;
         meter.id = stored.id;
@@ -124,7 +129,10 @@ void MeterService::start(Meter& meter) {
     connection.timeoutMs = meter.map->timeoutMs;
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
-    meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation);
+    meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation,
+                                                 [log = m_datalog.get(), id = meter.id, map = meter.map](const Reading& reading) {
+                                                     if (log) log->add(id, *map, reading);
+                                                 });
 }
 
 std::string MeterService::startMemory(int id, LocalTime from) {
@@ -259,6 +267,12 @@ void MeterService::stopHistory() {
 
 void MeterService::update() {
     std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
+    // Durante um datalog, o medidor é lido no menor dos intervalos.
+    for (const auto& m : m_meters) {
+        if (!m.worker) continue;
+        const std::chrono::seconds own(m.config.intervalS);
+        m.worker->setInterval(std::min(own, m_datalog ? m_datalog->interval(m.id).value_or(own) : own));
+    }
     auto& h = m_history;
     if (!h.download) return;
     const Meter* meter = find(h.meterId);
@@ -357,6 +371,7 @@ int MeterService::save(int id, MeterConfig config, std::map<std::string, std::st
 }
 
 std::string MeterService::remove(int id) {
+    if (m_datalog && m_datalog->recording(id)) return "Este medidor está em um datalog. Pare o datalog antes de excluir";
     try {
         m_store.removeMeter(id);
     } catch (const std::exception& e) {
@@ -459,6 +474,56 @@ std::string MeterService::exportMemory(int id, LocalTime from, LocalTime to, std
         return t.substr(6, 4) + "-" + t.substr(3, 2) + "-" + t.substr(0, 2);
     };
     return write(m_dir / "exportados", fileNameFor(meter->config.name) + " " + day(from) + " a " + day(to - std::chrono::days(1)) + ".csv", text, file);
+}
+
+std::string MeterService::startDatalog(const std::string& name, const std::vector<int>& meters, std::chrono::seconds window,
+                                       std::chrono::seconds reading, std::chrono::seconds duration, int& session) {
+    if (!m_datalog) return m_datalogError;
+    DatalogPlan plan{trimmed(name), window, reading, duration, {}};
+    if (plan.name.empty()) return "Dê um nome ao datalog";
+    for (const int id : meters)
+        if (const Meter* m = find(id); m && m->map) plan.targets.push_back({id, m->config.name, m->map});
+    if (plan.targets.empty()) return "Escolha pelo menos um medidor";
+    if (reading.count() < 1 || reading > window) return "O intervalo de leitura não pode ser maior que o do resumo";
+    try {
+        session = m_datalog->start(plan);
+        return {};
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+}
+
+std::string MeterService::exportDatalog(const DatalogSession& session, const DatalogMeter& meter, std::chrono::seconds step, std::filesystem::path& file) {
+    std::string header = "\xEF\xBB\xBF" "Início;Leituras";
+    std::map<LocalTime, std::vector<std::string>> rows; // as colunas de cada grandeza
+    std::map<LocalTime, int64_t> counts;
+    size_t columns = 0;
+    try {
+        for (const auto& s : meter.series) {
+            const auto unit = s.unit.empty() ? "" : " (" + s.unit + ")";
+            const auto titles = s.counter ? std::vector<std::string>{"inicial", "final"} : std::vector<std::string>{"média", "mínima", "máxima", "desvio padrão"};
+            for (const auto& t : titles) header += ";" + s.name + ", " + t + unit;
+            for (const auto& w : m_datalog->windows(meter, s, step)) {
+                auto& row = rows[w.start];
+                row.resize(columns);
+                const auto& v = w.stats;
+                for (const double value : s.counter ? std::vector<double>{v.first, v.last} : std::vector<double>{v.mean, v.minimum, v.maximum, v.deviation()})
+                    row.push_back(plainNumber(value, s.decimals + 2));
+                counts[w.start] = std::max(counts[w.start], v.count);
+            }
+            columns += titles.size();
+        }
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    std::string text = header + "\r\n";
+    for (auto& [start, row] : rows) {
+        row.resize(columns);
+        text += formatDateTime(start) + ";" + std::to_string(counts[start]);
+        for (const auto& cell : row) text += ";" + cell;
+        text += "\r\n";
+    }
+    return write(m_dir / "exportados", "datalog " + fileNameFor(session.name) + " " + fileNameFor(meter.name) + ".csv", text, file);
 }
 
 std::string MeterService::writeReport(int id, int readingId, std::filesystem::path& file) const {

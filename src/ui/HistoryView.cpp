@@ -92,7 +92,8 @@ void App::drawHistory(const Meter& meter) {
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
-        if (status.busy) mutedText("Aguarde: o histórico de outro medidor está sendo baixado");
+        if (auto* log = m_service->datalog(); log && log->recording(meter.id)) mutedText("Este medidor está em um datalog: baixar deixa um vazio nele");
+        else if (status.busy) mutedText("Aguarde: o histórico de outro medidor está sendo baixado");
         else if (!online) mutedText("O medidor precisa estar online para baixar");
         else if (h.range.first) mutedText(("No banco: de " + formatDate(*h.range.first) + " a " + formatDateTime(*h.range.last).substr(0, 16)).c_str());
     }

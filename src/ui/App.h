@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/MeterService.h"
+#include "ui/TimePlot.h"
 
 #include <array>
 #include <chrono>
@@ -17,6 +18,7 @@ public:
 
     void frame();
     bool wantsExit() const { return m_exit; }
+    void requestExit(); // pergunta antes, se houver um datalog gravando
 
 private:
     struct Form {
@@ -61,6 +63,32 @@ private:
         bool fit = true;           // volta o gráfico ao período inteiro
     };
 
+    // Tela Datalog: a lista de sessões, ou uma delas com o gráfico
+    struct DatalogView {
+        bool visible = false;
+        int revision = -1;
+        std::vector<DatalogSession> sessions;
+        std::string error;
+        int session = 0; // 0 = lista
+        size_t meter = 0;
+        std::string quantity; // nome do conjunto: vale para todos os medidores
+        int phase = -1;       // -1 = todas
+        std::chrono::seconds step{0}; // 0 = automático
+        // Calculado quando algo acima muda
+        bool loaded = false, fit = true;
+        std::chrono::seconds shownStep{0};
+        TimePlotData plot;
+        std::string summary, gaps;
+    };
+
+    struct DatalogForm {
+        bool opening = false;
+        std::string name;
+        std::map<int, bool> meters;
+        int window = 60, reading = 1, duration = 0; // segundos; duration 0 = até parar
+        std::string error;
+    };
+
     void drawHeader();
     void drawList();
     void drawPending();
@@ -71,6 +99,13 @@ private:
     void drawForm();
     void drawRemoval(const Meter& meter);
     void drawClosingForm();
+    void refreshDatalog();
+    void drawDatalog();
+    void drawDatalogList();
+    void drawDatalogSession(const DatalogSession& session);
+    void loadDatalog(const DatalogSession& session);
+    void drawDatalogForm();
+    void drawExit();
     void drawFatal();
     void drawAbout();
 
@@ -86,6 +121,9 @@ private:
     bool m_showConsumption = false; // abre o detalhe já na aba Consumo
     Form m_form;
     History m_history;
+    DatalogView m_datalog;
+    DatalogForm m_datalogForm;
+    bool m_askExit = false;
     ClosingForm m_closing;
     std::string m_removalError;
     int m_year = 0;    // ano do gráfico de consumo

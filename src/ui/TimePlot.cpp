@@ -18,6 +18,7 @@ constexpr ImVec4 kPartial{0.200f, 0.549f, 0.929f, 0.45f};
 // O que fica de um quadro para o outro, por gráfico
 struct View {
     double left = 0, right = 1; // trecho visível, em fração do período
+    double from = 0, to = 0;
     bool restore = false;
 };
 std::map<ImGuiID, View> g_views;
@@ -30,7 +31,7 @@ std::string dayMonth(LocalTime at) { return formatDate(at).substr(0, 5); }
 // Marcas em horários redondos, com o espaçamento que couber. À meia-noite, a data.
 void timeTicks(double from, double to, float width, std::vector<double>& at, std::vector<std::string>& labels) {
     using namespace std::chrono_literals;
-    constexpr std::chrono::seconds kSteps[]{5min, 10min, 15min, 30min, 1h, 2h, 3h, 6h, 12h, 24h, 48h, 120h, 240h};
+    constexpr std::chrono::seconds kSteps[]{1min, 2min, 5min, 10min, 15min, 30min, 1h, 2h, 3h, 6h, 12h, 24h, 48h, 120h, 240h};
     const double slots = std::max(2.0f, width / px(70));
     double step = static_cast<double>(std::chrono::seconds(kSteps[std::size(kSteps) - 1]).count());
     for (const auto s : kSteps)
@@ -57,7 +58,7 @@ void tooltip(const TimePlotData& data, size_t i) {
     ImGui::BeginTooltip();
     mutedText((bars && data.barStep >= std::chrono::hours(24) ? formatDate(start)
                                                               : formatDate(start) + ", " + clock(start) + " às " +
-                                                                    clock(start + (bars ? data.barStep : std::chrono::seconds(300)))).c_str());
+                                                                    clock(start + (bars ? data.barStep : data.step))).c_str());
     for (const auto& s : data.series) {
         if (data.series.size() > 1) {
             const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -68,7 +69,17 @@ void tooltip(const TimePlotData& data, size_t i) {
             mutedText(s.name.c_str());
             ImGui::SameLine(0, px(12));
         }
-        ImGui::TextUnformatted(std::isnan(s.values[i]) ? "sem registro" : (formatNumber(s.values[i], data.decimals) + " " + data.unit).c_str());
+        const auto number = [&](double value) { return formatNumber(value, data.decimals) + (data.unit.empty() ? "" : " " + data.unit); };
+        ImGui::TextUnformatted(std::isnan(s.values[i]) ? "sem registro" : number(s.values[i]).c_str());
+        if (s.minimum.empty() || std::isnan(s.values[i])) continue;
+        if (data.series.size() > 1) {
+            ImGui::SameLine(0, px(12));
+            mutedText(("de " + number(s.minimum[i]) + " a " + number(s.maximum[i])).c_str());
+        } else {
+            mutedText(("Desvio padrão: " + formatNumber(s.deviation[i], data.decimals + 1) + (data.unit.empty() ? "" : " " + data.unit)).c_str());
+            mutedText(("Mínima: " + number(s.minimum[i])).c_str());
+            mutedText(("Máxima: " + number(s.maximum[i])).c_str());
+        }
     }
     if (i < data.details.size() && !data.details[i].empty()) mutedText(data.details[i].c_str());
     ImGui::EndTooltip();
@@ -76,8 +87,26 @@ void tooltip(const TimePlotData& data, size_t i) {
 
 } // namespace
 
+namespace {
+
+// Uma faixa entre low e high, sem ligar os trechos separados por NaN.
+void drawBand(const char* id, const std::vector<double>& x, const std::vector<double>& low, const std::vector<double>& high, const ImVec4& ink, float alpha) {
+    ImPlotSpec spec;
+    spec.FillColor = ink;
+    spec.FillAlpha = alpha;
+    for (size_t i = 0; i < x.size();) {
+        size_t end = i;
+        while (end < x.size() && !std::isnan(low[end])) ++end;
+        if (end - i > 1) ImPlot::PlotShaded(id, &x[i], &low[i], &high[i], static_cast<int>(end - i), spec);
+        i = end + 1;
+    }
+}
+
+} // namespace
+
 void drawTimePlot(const char* id, const TimePlotData& data, float height, bool reset) {
     const bool bars = data.barStep.count() > 0;
+    const bool bands = data.series.size() == 1 && !data.series[0].minimum.empty();
     const double from = seconds(data.from), to = seconds(data.to);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     ImPlot::PushStyleColor(ImPlotCol_FrameBg, ImVec4(0, 0, 0, 0));
@@ -92,12 +121,16 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
     const auto flags = ImPlotFlags_NoMenus | ImPlotFlags_NoBoxSelect | ImPlotFlags_NoMouseText | (data.series.size() > 1 ? 0 : ImPlotFlags_NoLegend);
     if (ImPlot::BeginPlot(id, {-1, height}, flags)) {
         auto& view = g_views[ImGui::GetID("trecho")];
-        reset = reset || view.restore;
+        // Um período que cresce (datalog em andamento) é acompanhado se estava inteiro na tela.
+        const bool whole = view.left <= 0.001 && view.right >= 0.999;
+        reset = reset || view.restore || (whole && (view.from != from || view.to != to));
         if (reset) view = {};
+        view.from = from;
+        view.to = to;
         ImPlot::SetupAxes(nullptr, nullptr, ImPlotAxisFlags_NoHighlight, ImPlotAxisFlags_NoHighlight | ImPlotAxisFlags_Lock);
         ImPlot::SetupAxisLimits(ImAxis_X1, from, to, reset ? ImPlotCond_Always : ImPlotCond_Once);
         ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, from, to);
-        ImPlot::SetupAxisZoomConstraints(ImAxis_X1, std::min(to - from, 1800.0 + 6 * static_cast<double>(data.barStep.count())), to - from);
+        ImPlot::SetupAxisZoomConstraints(ImAxis_X1, std::min(to - from, 6.0 * static_cast<double>(std::max(data.step, data.barStep).count())), to - from);
         ImPlot::SetupLegend(ImPlotLocation_NorthEast, ImPlotLegendFlags_NoButtons | ImPlotLegendFlags_Horizontal | ImPlotLegendFlags_Outside);
 
         // A escala vertical acompanha o trecho visível.
@@ -107,7 +140,10 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
             const double x = seconds(data.times[i]);
             if (x + static_cast<double>(data.barStep.count()) < shownFrom || x > shownTo) continue;
             for (const auto& s : data.series)
-                if (!std::isnan(s.values[i])) low = std::min(low, s.values[i]), high = std::max(high, s.values[i]);
+                if (!std::isnan(s.values[i])) {
+                    low = std::min(low, bands ? s.minimum[i] : s.values[i]);
+                    high = std::max(high, bands ? s.maximum[i] : s.values[i]);
+                }
         }
         if (low > high) low = 0, high = 1;
         if (data.fromZero) low = 0;
@@ -139,7 +175,7 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
             const auto after = std::upper_bound(data.times.begin(), data.times.end(), instant(std::floor(x)));
             if (after != data.times.begin()) {
                 const auto i = static_cast<size_t>(after - data.times.begin()) - 1;
-                if (x < seconds(data.times[i]) + std::max(300.0, static_cast<double>(data.barStep.count()))) hovered = static_cast<int>(i);
+                if (x < seconds(data.times[i]) + static_cast<double>(std::max(data.step, data.barStep).count())) hovered = static_cast<int>(i);
             }
         }
         std::vector<double> x;
@@ -161,6 +197,28 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
                 }
             ImPlot::PopPlotClipRect();
         } else {
+            if (bands) {
+                const auto& s = data.series[0];
+                std::vector<double> below(x.size()), above(x.size());
+                for (size_t i = 0; i < x.size(); ++i) { // o desvio pode passar dos extremos: a faixa para neles
+                    below[i] = std::max(s.minimum[i], s.values[i] - s.deviation[i]);
+                    above[i] = std::min(s.maximum[i], s.values[i] + s.deviation[i]);
+                    if (std::isnan(s.values[i])) below[i] = above[i] = s.values[i];
+                }
+                drawBand("##extremos", x, s.minimum, s.maximum, s.ink, 0.16f);
+                drawBand("##desvio", x, below, above, s.ink, 0.30f);
+                ImPlotSpec edge; // um pico de uma janela só é estreito demais para o preenchimento mostrar
+                edge.LineColor = {s.ink.x, s.ink.y, s.ink.z, 0.45f};
+                edge.LineWeight = 1.0f;
+                ImPlot::PlotLine("##minima", x.data(), s.minimum.data(), static_cast<int>(x.size()), edge);
+                ImPlot::PlotLine("##maxima", x.data(), s.maximum.data(), static_cast<int>(x.size()), edge);
+            }
+            ImPlot::PushPlotClipRect();
+            for (const auto& s : data.series) // um instante sozinho não forma linha
+                for (size_t i = 0; i < x.size(); ++i)
+                    if (!std::isnan(s.values[i]) && (i == 0 || std::isnan(s.values[i - 1])) && (i + 1 == x.size() || std::isnan(s.values[i + 1])))
+                        draw->AddCircleFilled(ImPlot::PlotToPixels(x[i], s.values[i]), px(2.5f), ImGui::GetColorU32(s.ink));
+            ImPlot::PopPlotClipRect();
             for (const auto& s : data.series) {
                 ImPlotSpec line;
                 line.LineColor = s.ink;

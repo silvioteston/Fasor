@@ -11,13 +11,16 @@ namespace fasor::ui {
 
 namespace color {
 // Fases A, B e C, nesta ordem. Distinguíveis por daltônicos sobre o fundo do painel.
+inline constexpr ImVec4 total{0.780f, 0.800f, 0.830f, 1.0f}; // a soma das fases: neutra, não é uma quarta categoria
 inline constexpr ImVec4 series[3]{{0.200f, 0.549f, 0.929f, 1.0f}, {0.906f, 0.400f, 0.141f, 1.0f}, {0.000f, 0.659f, 0.533f, 1.0f}};
 } // namespace color
 
 struct TimeSeries {
     std::string name;
-    std::vector<double> values; // NaN = vazio: a linha se interrompe
+    std::vector<double> values{}; // NaN = vazio: a linha se interrompe
     ImVec4 ink;
+    // Opcionais, do tamanho de values. Com uma série só, viram faixas atrás da linha; a dica mostra sempre.
+    std::vector<double> minimum{}, maximum{}, deviation{};
 };
 
 // Dados de um gráfico em função do tempo. As séries têm o tamanho de times, em ordem.
@@ -28,6 +31,7 @@ struct TimePlotData {
     std::string unit;
     int decimals = 1;
     bool fromZero = false;            // escala vertical a partir do zero
+    std::chrono::seconds step{300};   // duração que cada instante representa
     std::chrono::seconds barStep{0};  // > 0: barras dessa duração, a partir de cada instante
     std::vector<std::string> details; // linha extra da dica, por instante; opcional
 };

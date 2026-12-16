@@ -8,9 +8,9 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 MeterWorker::MeterWorker(std::shared_ptr<const RegisterMap> map, MeterConnection connection,
-                         std::chrono::milliseconds interval, Generation generation)
-    : m_reader(std::move(map), std::move(connection)), m_polarity(generation),
-      m_thread([this, interval](std::stop_token stop) { run(stop, interval); }) {}
+                         std::chrono::milliseconds interval, Generation generation, std::function<void(const Reading&)> onReading)
+    : m_reader(std::move(map), std::move(connection)), m_polarity(generation), m_onReading(std::move(onReading)), m_interval(interval),
+      m_thread([this](std::stop_token stop) { run(stop); }) {}
 
 MeterSnapshot MeterWorker::snapshot() const {
     std::lock_guard lock(m_mutex);
@@ -26,6 +26,17 @@ void MeterWorker::keepFresh(std::chrono::milliseconds maxAge) {
     m_wake.notify_one();
 }
 
+void MeterWorker::setInterval(std::chrono::milliseconds interval) {
+    {
+        std::lock_guard lock(m_mutex);
+        if (interval == m_interval) return;
+        m_interval = interval;
+        if (m_snapshot.state != MeterState::Online) return; // vale depois que ele voltar
+        m_refresh = true;
+    }
+    m_wake.notify_one();
+}
+
 void MeterWorker::setPaused(bool paused) {
     {
         std::lock_guard lock(m_mutex);
@@ -34,10 +45,7 @@ void MeterWorker::setPaused(bool paused) {
     m_wake.notify_one();
 }
 
-void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) {
-    // Com o medidor fora, espaça as tentativas até 1 min: o CCK segura por minutos uma conexão que caiu sem
-    // ser encerrada, e nesse tempo recusa as novas.
-    const std::chrono::milliseconds retry = std::clamp<std::chrono::milliseconds>(interval, 5s, 30s);
+void MeterWorker::run(std::stop_token stop) {
     int failures = 0;
     auto next = Clock::now();
 
@@ -45,8 +53,10 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
         Reading reading;
         const auto status = m_reader.read(reading);
         const auto now = Clock::now();
+        if (status == NetStatus::Ok && m_onReading) m_onReading(reading);
 
         std::unique_lock lock(m_mutex);
+        const auto interval = m_interval;
         if (status == NetStatus::Ok) {
             failures = 0;
             m_polarity.add(m_reader.map(), reading, now);
@@ -66,6 +76,9 @@ void MeterWorker::run(std::stop_token stop, std::chrono::milliseconds interval) 
             m_snapshot.message = m_reader.lastError();
             if (status == NetStatus::ConnectionLost && failures > 3)
                 m_snapshot.message += ". Outro programa pode estar usando o medidor, ou uma conexão anterior ainda não foi liberada: aguarde alguns minutos";
+            // Com o medidor fora, espaça as tentativas até 1 min: o CCK segura por minutos uma conexão que caiu sem
+            // ser encerrada, e nesse tempo recusa as novas.
+            const std::chrono::milliseconds retry = std::clamp<std::chrono::milliseconds>(interval, 5s, 30s);
             next = now + std::min<std::chrono::milliseconds>(retry * (1 << std::min(failures - 2, 4)), 1min);
         }
         if (m_wake.wait_until(lock, stop, next, [this] { return m_refresh; })) next = Clock::now();

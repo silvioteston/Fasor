@@ -4,6 +4,7 @@
 #include "cck/MemoryDownload.h"
 #include "cck/MemoryStats.h"
 #include "dados/Store.h"
+#include "datalog/Datalog.h"
 #include "medidor/MeterWorker.h"
 
 #include <memory>
@@ -109,6 +110,14 @@ public:
     std::vector<MemoryInterval> memory(const Meter& meter, LocalTime from, LocalTime to);
     MemoryRange memoryRange(int id);
     std::string exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file);
+    // Datalog: nulo se o datalog.db não abriu, e datalogError diz por quê. O resto do programa funciona sem ele.
+    Datalog* datalog() { return m_datalog.get(); }
+    const std::string& datalogError() const { return m_datalogError; }
+    // Começa uma sessão com os medidores pedidos. Retorna a mensagem de erro, ou vazio e o id em session.
+    std::string startDatalog(const std::string& name, const std::vector<int>& meters, std::chrono::seconds window,
+                             std::chrono::seconds reading, std::chrono::seconds duration, int& session);
+    // Um medidor da sessão em CSV, com as janelas juntadas em outras de step.
+    std::string exportDatalog(const DatalogSession& session, const DatalogMeter& meter, std::chrono::seconds step, std::filesystem::path& file);
     // Registra os medidores online com o mês pendente. O que gera qualquer
     // aviso ou erro fica de fora, para ser conferido individualmente.
     BatchResult registerAll(const Month& month);
@@ -143,6 +152,8 @@ private:
 
     std::filesystem::path m_dir;
     Store m_store;
+    std::unique_ptr<Datalog> m_datalog; // antes dos medidores: os leitores deles o chamam até o fim
+    std::string m_datalogError;
     std::vector<MapEntry> m_maps;
     std::vector<std::string> m_mapErrors;
     std::vector<Meter> m_meters;

@@ -8,7 +8,8 @@ O uso principal é registrar o consumo mensal de cada medidor. Não há rateio e
 ```
 fasor/
 ├── fasor.exe         (no Linux: fasor)
-├── fasor.db          cadastros, leituras mensais e suas correções, sessões do datalog (SQLite)
+├── fasor.db          cadastros, leituras mensais e suas correções, memória de massa (SQLite)
+├── datalog.db        sessões do datalog (SQLite)
 ├── mapas/
 │   └── *.yaml        um mapa de registradores por marca/modelo
 ├── copias/           uma cópia do banco por dia de uso, as dez últimas
@@ -75,6 +76,9 @@ O uso é analisar uma instalação por algum tempo, e não monitorar tudo o temp
 - Energia não tem média: guarda o valor inicial e o final. O fator de potência médio sai das potências.
 - Janela sem leitura é um vazio no gráfico, sem ligar os pontos.
 - O gráfico mostra a média como linha, a faixa de ± 1 desvio padrão e a faixa da mínima à máxima.
+- Fica em banco próprio, `datalog.db`: cresce uns 2,5 MB por dia e por medidor (resumo de 1 min), e o `fasor.db` é copiado todo dia.
+- Uma sessão aberta quando o app fecha continua ao abrir. A janela em que isso aconteceu é completada.
+- Durante a sessão, o medidor é lido no menor intervalo entre o dela e o do cadastro.
 - Só grava com o app aberto. Com uma sessão ativa, o app impede o computador de suspender.
 - O Fasor vê o valor de cada leitura: um afundamento entre duas leituras não aparece nem na mínima.
 
@@ -119,8 +123,8 @@ Fonte: cópia de 2022 do Anexo VIII da REN ANEEL 956/2021
 4. Banco de dados e aviso de TC invertido
 5. Ciclos com pausa e memória de massa dos CCK
 6. Histórico da memória de massa, com gráficos
-7. Datalog
-8. Gráficos do datalog e ao vivo
+7. Datalog, com gráficos
+8. Gráficos ao vivo
 9. Alertas PRODIST
 10. Teste com medidor real e pacotes prontos para uso (`.zip` e `.tar.gz`)
 

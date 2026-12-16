@@ -15,6 +15,7 @@ public:
 
     bool shouldClose() const;
     void close();
+    void keepOpen(); // recusa um pedido de fechar e mostra a janela, para o usuário responder
 
     // Espera um evento ou seconds e inicia um quadro. Retorna false se a janela está
     // minimizada: nesse caso não há quadro a desenhar nem endFrame() a chamar.

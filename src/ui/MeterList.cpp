@@ -97,6 +97,14 @@ void App::drawList() {
 
     if (!meters.empty()) {
         mutedText(summary(snapshots).c_str());
+        if (auto* log = m_service->datalog(); log && log->recording()) {
+            std::vector<std::string> names;
+            for (const auto& session : m_datalog.sessions) if (!session.end) names.push_back(session.name);
+            ImGui::SameLine(0, px(20));
+            ImGui::PushStyleColor(ImGuiCol_Text, color::good);
+            ImGui::TextUnformatted(("Datalog gravando: " + joined(names, ", ")).c_str());
+            ImGui::PopStyleColor();
+        }
         drawPending();
     }
 
