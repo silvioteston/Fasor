@@ -78,7 +78,7 @@ void App::drawDetail(const Meter& meter) {
         m_removalError.clear();
         ImGui::OpenPopup("Excluir medidor");
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) back = true;
+    if (escapePressed()) back = true;
 
     ImGui::Spacing();
     title(c.name.c_str());
@@ -126,6 +126,10 @@ void App::drawDetail(const Meter& meter) {
     if (ImGui::BeginTabBar("abas")) {
         if (ImGui::BeginTabItem("Ao vivo")) {
             drawLive(meter, s);
+            ImGui::EndTabItem();
+        }
+        if (meter.map && ImGui::BeginTabItem("Gráficos")) {
+            drawLiveChart(meter, s);
             ImGui::EndTabItem();
         }
         const auto flags = m_showConsumption ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
@@ -191,7 +195,7 @@ void App::drawRemoval(const Meter& meter) {
         removed = m_removalError.empty();
     }
     ImGui::SameLine();
-    if (button("Cancelar") || ImGui::IsKeyPressed(ImGuiKey_Escape) || removed) ImGui::CloseCurrentPopup();
+    if (button("Cancelar") || escapePressed() || removed) ImGui::CloseCurrentPopup();
     if (removed) m_selected = 0;
     ImGui::EndPopup();
 }

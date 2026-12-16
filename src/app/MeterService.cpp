@@ -129,8 +129,10 @@ void MeterService::start(Meter& meter) {
     connection.timeoutMs = meter.map->timeoutMs;
     connection.rtc = parseRatio(c.rtc).value();
     connection.rtp = parseRatio(c.rtp).value();
+    meter.recent = std::make_shared<RecentReadings>();
     meter.worker = std::make_unique<MeterWorker>(meter.map, connection, std::chrono::seconds(c.intervalS), c.generation,
-                                                 [log = m_datalog.get(), id = meter.id, map = meter.map](const Reading& reading) {
+                                                 [log = m_datalog.get(), id = meter.id, map = meter.map, recent = meter.recent](const Reading& reading) {
+                                                     recent->add(toLocal(reading.time), reading.values);
                                                      if (log) log->add(id, *map, reading);
                                                  });
 }
@@ -267,11 +269,13 @@ void MeterService::stopHistory() {
 
 void MeterService::update() {
     std::erase_if(m_stoppedDownloads, [](const auto& d) { return d->finished(); });
-    // Durante um datalog, o medidor é lido no menor dos intervalos.
+    // Durante um datalog ou com o gráfico ao vivo aberto, o medidor é lido no menor dos intervalos.
+    const bool watching = std::chrono::steady_clock::now() - m_watchedAt < std::chrono::seconds(2);
     for (const auto& m : m_meters) {
         if (!m.worker) continue;
         const std::chrono::seconds own(m.config.intervalS);
-        m.worker->setInterval(std::min(own, m_datalog ? m_datalog->interval(m.id).value_or(own) : own));
+        const auto logged = m_datalog ? m_datalog->interval(m.id).value_or(own) : own;
+        m.worker->setInterval(watching && m.id == m_watched ? std::chrono::seconds(1) : std::min(own, logged));
     }
     auto& h = m_history;
     if (!h.download) return;
@@ -474,6 +478,11 @@ std::string MeterService::exportMemory(int id, LocalTime from, LocalTime to, std
         return t.substr(6, 4) + "-" + t.substr(3, 2) + "-" + t.substr(0, 2);
     };
     return write(m_dir / "exportados", fileNameFor(meter->config.name) + " " + day(from) + " a " + day(to - std::chrono::days(1)) + ".csv", text, file);
+}
+
+void MeterService::watch(int id) {
+    m_watched = id;
+    m_watchedAt = std::chrono::steady_clock::now();
 }
 
 std::string MeterService::startDatalog(const std::string& name, const std::vector<int>& meters, std::chrono::seconds window,

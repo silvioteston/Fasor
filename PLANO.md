@@ -41,7 +41,8 @@ fasor/
 ### Telas
 - **Lista:** medidores por campus, com status, tensões, potência e alertas.
 - **Detalhe:** todas as leituras do medidor.
-- **Gráficos:** independentes por medidor, ao vivo ou a partir do datalog, com as faixas do PRODIST ao fundo.
+- **Gráficos:** independentes por medidor, ao vivo (última hora, em memória, com leitura de 1 s enquanto a aba está aberta) ou a
+  partir do datalog. As faixas do PRODIST ao fundo entram com os alertas.
 
 ### Consumo mensal
 - Cada leitura guarda o valor do medidor, o fator e o mês em que é faturada, para energia ativa consumida e fornecida e

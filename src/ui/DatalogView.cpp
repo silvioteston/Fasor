@@ -3,6 +3,7 @@
 #include "app/Format.h"
 #include "app/Paths.h"
 #include "ui/App.h"
+#include "ui/Quantities.h"
 #include "ui/Theme.h"
 
 #include <misc/cpp/imgui_stdlib.h>
@@ -43,39 +44,6 @@ void colored(const ImVec4& ink, const std::string& text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ink);
     ImGui::TextWrapped("%s", text.c_str());
     ImGui::PopStyleColor();
-}
-
-// Grandezas que dividem um gráfico: as fases e o total, as tensões entre fases, ou uma sozinha
-struct Quantity {
-    std::string name;
-    struct Item {
-        const DatalogSeries* series;
-        std::string label;
-        ImVec4 ink;
-    };
-    std::vector<Item> items;
-};
-
-std::vector<Quantity> quantitiesOf(const DatalogMeter& meter) {
-    constexpr std::pair<const char*, int> kSuffixes[] = {{"a", 0}, {"b", 1}, {"c", 2}, {"3f", 3}, {"ab", 4}, {"bc", 5}, {"ca", 6}};
-    std::vector<Quantity> found;
-    for (const auto& s : meter.series) {
-        const auto cut = s.parameter.rfind('_');
-        const auto suffix = cut == std::string::npos ? "" : s.parameter.substr(cut + 1);
-        const auto it = std::find_if(std::begin(kSuffixes), std::end(kSuffixes), [&](const auto& k) { return suffix == k.first; });
-        if (s.counter || it == std::end(kSuffixes)) {
-            found.push_back({s.name, {{&s, s.name, color::series[0]}}});
-            continue;
-        }
-        const int kind = it->second;
-        const bool line = kind >= 4;
-        const auto name = s.name.substr(0, s.name.rfind(' ')) + (line ? " entre fases" : ""); // "Tensão A" -> "Tensão"
-        auto q = std::find_if(found.begin(), found.end(), [&](const Quantity& x) { return x.name == name; });
-        if (q == found.end()) q = found.insert(found.end(), {name, {}});
-        static constexpr const char* kLabels[] = {"Fase A", "Fase B", "Fase C", "Total", "AB", "BC", "CA"};
-        q->items.push_back({&s, kLabels[kind], kind == 3 ? color::total : color::series[line ? kind - 4 : kind]});
-    }
-    return found;
 }
 
 // As opções que o resumo da sessão permite, com a menor que não passa de limit pontos
@@ -144,7 +112,7 @@ void App::drawDatalogList() {
         if (m_service->meters().size() == 1) m_datalogForm.meters[m_service->meters()[0].id] = true;
     }
     ImGui::EndDisabled();
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) back = true;
+    if (escapePressed()) back = true;
     ImGui::Spacing();
     title("Datalog");
     mutedText("Grava as grandezas de um ou mais medidores por algum tempo, para analisar uma instalação.");
@@ -216,7 +184,7 @@ void App::loadDatalog(const DatalogSession& session) {
     v.gaps.clear();
     v.error.clear();
     const auto& meter = session.meters[v.meter];
-    const auto quantities = quantitiesOf(meter);
+    const auto quantities = quantitiesOf(meter.series);
     if (quantities.empty()) return;
     auto quantity = std::find_if(quantities.begin(), quantities.end(), [&](const Quantity& q) { return q.name == v.quantity; });
     if (quantity == quantities.end()) quantity = quantities.begin();
@@ -265,12 +233,8 @@ void App::loadDatalog(const DatalogSession& session) {
             for (const auto& item : items) all.push_back(log->windows(meter, *item.series, step));
             double largest = 0;
             for (const auto& w : all) for (const auto& x : w) largest = std::max({largest, std::fabs(x.stats.minimum), std::fabs(x.stats.maximum)});
-            const bool kilo = largest >= 10000 && (plot.unit == "W" || plot.unit == "VA" || plot.unit == "VAr");
-            if (kilo) {
-                plot.unit = "k" + plot.unit;
-                plot.decimals = 2;
-                for (auto& w : all) for (auto& x : w) x.stats.scale(0.001);
-            }
+            if (const double factor = scaleFor(largest, plot.unit, plot.decimals); factor != 1)
+                for (auto& w : all) for (auto& x : w) x.stats.scale(factor);
             recorded = log->windows(meter, first, session.window).size();
             // Uma linha de tempo comum às séries, com um vazio onde faltam janelas.
             std::vector<LocalTime> times;
@@ -281,7 +245,7 @@ void App::loadDatalog(const DatalogSession& session) {
                 if (!plot.times.empty() && t - plot.times.back() > step) plot.times.push_back(plot.times.back() + step);
                 plot.times.push_back(t);
             }
-            plot.fromZero = !(first.group == "Tensões" || first.group == "Frequência" || first.group == "Fator de potência");
+            plot.fromZero = startsAtZero(first);
             double highest = -std::numeric_limits<double>::infinity(), lowest = -highest;
             std::string high, low;
             WindowStats total;
@@ -326,7 +290,7 @@ void App::drawDatalogSession(const DatalogSession& session) {
     bool back = button("Voltar");
     ImGui::SameLine(ImGui::GetContentRegionMax().x - buttonWidth(action));
     if (button(action)) ImGui::OpenPopup(active ? "Parar o datalog" : "Excluir o datalog");
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) back = true;
+    if (escapePressed()) back = true;
 
     ImGui::Spacing();
     title(session.name.c_str());
@@ -356,7 +320,7 @@ void App::drawDatalogSession(const DatalogSession& session) {
     if (!v.loaded) loadDatalog(session);
 
     const auto& meter = session.meters[v.meter];
-    const auto quantities = quantitiesOf(meter);
+    const auto quantities = quantitiesOf(meter.series);
     const auto choose = [&](const char* id, const std::string& shown, size_t count, const auto& name, const auto& select) {
         if (!ImGui::BeginCombo(id, shown.c_str(), ImGuiComboFlags_WidthFitPreview | ImGuiComboFlags_HeightLarge)) return;
         for (size_t i = 0; i < count; ++i)
@@ -435,7 +399,7 @@ void App::drawDatalogSession(const DatalogSession& session) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
-        if (button("Cancelar") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        if (button("Cancelar") || escapePressed()) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
     if (back) v.session = 0;
@@ -521,7 +485,7 @@ void App::drawDatalogForm() {
         }
     }
     ImGui::SameLine();
-    if (button("Cancelar") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (button("Cancelar") || escapePressed()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 

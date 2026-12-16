@@ -6,7 +6,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Só a base: o terceiro número é o de commits, posto por cmake/Versao.cmake.
 # O segundo acompanha a etapa do PLANO.md; 1.0 é a versão 1 completa.
-project(Fasor VERSION 0.7 LANGUAGES C CXX)
+project(Fasor VERSION 0.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,6 +63,7 @@ add_library(fasor_nucleo STATIC
     src/medidor/MeterReader.cpp
     src/medidor/MeterWorker.cpp
     src/medidor/PolarityWatch.cpp
+    src/medidor/RecentReadings.cpp
     src/medidor/TransformerRatio.cpp
     src/app/Config.cpp
     src/app/Format.cpp
@@ -153,10 +154,12 @@ add_library(fasor_ui STATIC
     src/ui/ConsumptionView.cpp
     src/ui/DatalogView.cpp
     src/ui/HistoryView.cpp
+    src/ui/LiveChartView.cpp
     src/ui/MeterDetail.cpp
     src/ui/MeterForm.cpp
     src/ui/MeterList.cpp
     src/ui/MonthlyChart.cpp
+    src/ui/Quantities.cpp
     src/ui/Theme.cpp
     src/ui/TimePlot.cpp
     src/ui/Window.cpp

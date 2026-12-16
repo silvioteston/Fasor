@@ -24,6 +24,10 @@ enum class ButtonKind { Normal, Primary, Danger };
 bool button(const char* label, ButtonKind kind = ButtonKind::Normal);
 float buttonWidth(const char* label);
 
+// Esc nesta janela ou diálogo. Falso se a tecla só fechou uma lista ou um diálogo aberto por cima.
+bool escapePressed();
+void rememberPopups(); // no fim de cada quadro, para escapePressed
+
 void title(const char* text);
 void mutedText(const char* text);
 

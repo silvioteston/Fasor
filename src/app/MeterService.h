@@ -6,6 +6,7 @@
 #include "dados/Store.h"
 #include "datalog/Datalog.h"
 #include "medidor/MeterWorker.h"
+#include "medidor/RecentReadings.h"
 
 #include <memory>
 #include <string>
@@ -27,6 +28,7 @@ struct Meter {
     std::shared_ptr<const RegisterMap> map; // nulo se o mapa não existe mais
     std::unique_ptr<MeterWorker> worker;    // nulo se não há mapa
     ConsumptionLog log;                     // histórico mensal de consumo
+    std::shared_ptr<RecentReadings> recent; // nulo se não há mapa
 
     MeterSnapshot snapshot() const;
     // Chamar a cada quadro nas telas que mostram ou registram a leitura atual.
@@ -100,7 +102,7 @@ public:
     void stopMemory();
     MemoryReading memoryReading(LocalTime at);
     // Histórico: baixa todas as grandezas, do último dia que está no banco até agora, e guarda dia a dia. Segue
-    // mesmo fora da tela. Chamar update a cada quadro.
+    // mesmo fora da tela. Chamar update a cada quadro, ou de tempos em tempos com a janela minimizada.
     void update();
     std::string startHistory(int id);
     void stopHistory(); // o que já veio fica guardado
@@ -110,6 +112,8 @@ public:
     std::vector<MemoryInterval> memory(const Meter& meter, LocalTime from, LocalTime to);
     MemoryRange memoryRange(int id);
     std::string exportMemory(int id, LocalTime from, LocalTime to, std::filesystem::path& file);
+    // Chamar a cada quadro com o gráfico ao vivo na tela: o medidor é lido a cada segundo enquanto isso.
+    void watch(int id);
     // Datalog: nulo se o datalog.db não abriu, e datalogError diz por quê. O resto do programa funciona sem ele.
     Datalog* datalog() { return m_datalog.get(); }
     const std::string& datalogError() const { return m_datalogError; }
@@ -161,6 +165,8 @@ private:
     MemorySession m_memory;
     HistorySession m_history;
     int m_historyRevision = 0;
+    int m_watched = 0;
+    std::chrono::steady_clock::time_point m_watchedAt;
     std::vector<std::unique_ptr<MemoryDownload>> m_stoppedDownloads;
 };
 

@@ -33,7 +33,10 @@ int main() {
                 app.requestExit();
                 continue;
             }
-            if (!window.beginFrame(0.05)) continue;
+            if (!window.beginFrame(0.05)) {
+                app.background();
+                continue;
+            }
             app.frame();
             window.endFrame();
         }

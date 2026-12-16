@@ -42,7 +42,12 @@ void App::frame() {
         drawAbout();
         drawExit();
     }
+    rememberPopups();
     ImGui::End();
+}
+
+void App::background() {
+    if (m_service) m_service->update();
 }
 
 void App::drawHeader() {
@@ -80,7 +85,7 @@ void App::drawExit() {
     ImGui::Spacing();
     if (button("Fechar mesmo assim", ButtonKind::Danger)) m_exit = true;
     ImGui::SameLine();
-    if (button("Cancelar") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (button("Cancelar") || escapePressed()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 

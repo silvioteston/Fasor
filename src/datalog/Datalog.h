@@ -27,6 +27,9 @@ private:
     std::vector<WindowStats> m_stats; // na ordem de m_meter.series
 };
 
+// O que se grava de um medidor: tudo, menos os dados do equipamento. Sem ids.
+std::vector<DatalogSeries> seriesOf(const RegisterMap& map);
+
 struct DatalogPlan {
     std::string name;
     std::chrono::seconds window{60}, reading{1};

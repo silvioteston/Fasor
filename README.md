@@ -4,7 +4,7 @@ Leitor portátil de multimedidores de energia via Modbus TCP, para Windows e Lin
 
 **Em desenvolvimento.** Já dá para cadastrar medidores CCK, Kron e Embrasul, ver as leituras ao vivo e
 registrar o consumo mensal. Nos CCK, também baixa o histórico do medidor e mostra em gráficos. O datalog grava as grandezas por
-algum tempo, para analisar uma instalação. Gráficos ao vivo e alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
+algum tempo, para analisar uma instalação. Alertas do PRODIST vêm a seguir: veja o [plano](PLANO.md).
 
 ## Usar
 
@@ -85,6 +85,12 @@ asterisco, e o rodapé informa a data da edição, o que mudou e a observação.
 
 Se o medidor foi zerado ou trocado, marque essa opção ao registrar. Com a última leitura antes do reset, o consumo
 fica exato; sem ela, é o mínimo.
+
+### Gráficos ao vivo
+
+A aba **Gráficos** do medidor mostra tensões, correntes, potências e as demais grandezas no último minuto, ou em até 1 hora. Com ela
+aberta, o medidor é lido a cada segundo; fora dela, no intervalo do cadastro. Nada disso é gravado: ao fechar o Fasor, o gráfico
+recomeça. Para gravar, use o Datalog.
 
 ### Histórico (CCK)
 

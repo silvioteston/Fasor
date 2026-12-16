@@ -25,6 +25,13 @@ bool isCounter(const std::string& id) {
 
 } // namespace
 
+std::vector<DatalogSeries> seriesOf(const RegisterMap& map) {
+    std::vector<DatalogSeries> series;
+    for (const auto& p : map.parameters)
+        if (p.group != "Equipamento") series.push_back({0, p.id, p.name, p.group, p.unit, p.decimals, isCounter(p.id)});
+    return series;
+}
+
 void WindowBuilder::add(const RegisterMap& map, const std::vector<double>& values, LocalTime at, std::vector<SeriesWindow>& out) {
     const auto midnight = std::chrono::floor<std::chrono::days>(at);
     const LocalTime start = midnight + (at - midnight) / m_window * m_window;
@@ -85,8 +92,7 @@ int Datalog::start(const DatalogPlan& plan) {
         DatalogMeter meter;
         meter.meter = target.meter;
         meter.name = target.name;
-        for (const auto& p : target.map->parameters)
-            if (p.group != "Equipamento") meter.series.push_back({0, p.id, p.name, p.group, p.unit, p.decimals, isCounter(p.id)});
+        meter.series = seriesOf(*target.map);
         session.meters.push_back(std::move(meter));
     }
     m_store.insert(session);

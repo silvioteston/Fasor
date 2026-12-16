@@ -2,12 +2,15 @@
 
 #include "RobotoMedium.h"
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 
 namespace fasor::ui {
 
 namespace {
 float g_scale = 1.0f;
+int g_popups = 0; // abertos no fim do quadro anterior
 constexpr float kFontSize = 17.0f;
 }
 
@@ -98,6 +101,10 @@ bool button(const char* label, ButtonKind kind) {
 float buttonWidth(const char* label) {
     return ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2;
 }
+
+// O ImGui fecha a lista no começo do quadro: sem o estado anterior, pareceria que não havia nada aberto.
+bool escapePressed() { return ImGui::IsKeyPressed(ImGuiKey_Escape) && std::max(g_popups, ImGui::GetCurrentContext()->OpenPopupStack.Size) <= ImGui::GetCurrentContext()->BeginPopupStack.Size; }
+void rememberPopups() { g_popups = ImGui::GetCurrentContext()->OpenPopupStack.Size; }
 
 void title(const char* text) {
     ImGui::PushFont(nullptr, kFontSize * 1.4f);

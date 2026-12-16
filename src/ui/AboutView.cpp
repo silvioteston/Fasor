@@ -84,7 +84,7 @@ void App::drawAbout() {
     }
     ImGui::Dummy({0, px(6)});
 
-    if (button("Fechar", ButtonKind::Primary) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (button("Fechar", ButtonKind::Primary) || escapePressed()) ImGui::CloseCurrentPopup();
     ImGui::SameLine();
     if (button(m_aboutCopied ? "Copiado" : "Copiar dados")) {
         std::string text = "Fasor\n";

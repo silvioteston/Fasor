@@ -1,4 +1,5 @@
 #include "datalog/Datalog.h"
+#include "medidor/RecentReadings.h"
 
 #include <doctest/doctest.h>
 
@@ -178,4 +179,24 @@ TEST_CASE("sessão com tempo definido termina sozinha") {
         CHECK(s.end == s.plannedEnd);
     }
     std::filesystem::remove(file);
+}
+
+TEST_CASE("última hora de leituras") {
+    RecentReadings recent;
+    const auto start = at("15/12/2026 08:00");
+    for (int i = 0; i < 5; ++i) recent.add(start + i * 10s, {1.0 * i, 10.0 * i});
+    recent.add(start + 40s, {9, 90}); // mesmo segundo: fica a última
+    recent.add(start + 100s, {5, 50});
+    const auto c = recent.since(start + 20s, {1}, 25s);
+    REQUIRE(c.times.size() == 5); // 20, 30 e 40 s, o vazio, e 100 s
+    CHECK(c.values[0][0] == 20);
+    CHECK(c.values[0][2] == 90);
+    CHECK(std::isnan(c.values[0][3]));
+    CHECK(c.values[0][4] == 50);
+    recent.add(start + 1h + 30s, {7, 70});
+    CHECK(recent.since(start, {0}, 24h).times.front() == start + 30s);
+    recent.add(start + 35s, {8, 80}); // o relógio voltou: some só o que é depois disso
+    const auto after = recent.since(start, {0}, 24h);
+    CHECK(after.times == std::vector{start + 30s, start + 35s});
+    CHECK(after.values[0][1] == 8);
 }

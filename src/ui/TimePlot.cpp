@@ -31,7 +31,7 @@ std::string dayMonth(LocalTime at) { return formatDate(at).substr(0, 5); }
 // Marcas em horários redondos, com o espaçamento que couber. À meia-noite, a data.
 void timeTicks(double from, double to, float width, std::vector<double>& at, std::vector<std::string>& labels) {
     using namespace std::chrono_literals;
-    constexpr std::chrono::seconds kSteps[]{1min, 2min, 5min, 10min, 15min, 30min, 1h, 2h, 3h, 6h, 12h, 24h, 48h, 120h, 240h};
+    constexpr std::chrono::seconds kSteps[]{5s, 10s, 30s, 1min, 2min, 5min, 10min, 15min, 30min, 1h, 2h, 3h, 6h, 12h, 24h, 48h, 120h, 240h};
     const double slots = std::max(2.0f, width / px(70));
     double step = static_cast<double>(std::chrono::seconds(kSteps[std::size(kSteps) - 1]).count());
     for (const auto s : kSteps)
@@ -44,7 +44,7 @@ void timeTicks(double from, double to, float width, std::vector<double>& at, std
     for (double x = origin + std::ceil((from - origin) / step) * step; x <= to; x += step) {
         at.push_back(x);
         const auto t = instant(x);
-        labels.push_back(std::fmod(x, 86400) == 0 ? dayMonth(t) : clock(t));
+        labels.push_back(std::fmod(x, 86400) == 0 ? dayMonth(t) : step < 60 ? formatDateTime(t).substr(11) : clock(t));
     }
 }
 
@@ -56,7 +56,8 @@ void tooltip(const TimePlotData& data, size_t i) {
     const auto start = data.times[i];
     const bool bars = data.barStep.count() > 0;
     ImGui::BeginTooltip();
-    mutedText((bars && data.barStep >= std::chrono::hours(24) ? formatDate(start)
+    if (!bars && data.step < std::chrono::minutes(1)) mutedText(formatDateTime(start).substr(11).c_str());
+    else mutedText((bars && data.barStep >= std::chrono::hours(24) ? formatDate(start)
                                                               : formatDate(start) + ", " + clock(start) + " às " +
                                                                     clock(start + (bars ? data.barStep : data.step))).c_str());
     for (const auto& s : data.series) {
@@ -175,7 +176,9 @@ void drawTimePlot(const char* id, const TimePlotData& data, float height, bool r
             const auto after = std::upper_bound(data.times.begin(), data.times.end(), instant(std::floor(x)));
             if (after != data.times.begin()) {
                 const auto i = static_cast<size_t>(after - data.times.begin()) - 1;
-                if (x < seconds(data.times[i]) + static_cast<double>(std::max(data.step, data.barStep).count())) hovered = static_cast<int>(i);
+                // Entre duas leituras avulsas, vale a anterior se ela não estiver longe do ponteiro.
+                const double near = bars ? 0 : (limits.X.Max - limits.X.Min) / ImPlot::GetPlotSize().x * px(12);
+                if (x < seconds(data.times[i]) + std::max(near, static_cast<double>(std::max(data.step, data.barStep).count()))) hovered = static_cast<int>(i);
             }
         }
         std::vector<double> x;

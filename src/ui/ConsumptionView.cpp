@@ -511,7 +511,7 @@ void App::drawClosingForm() {
     ImGui::EndDisabled();
     if (!problems.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", problems.front().c_str());
     ImGui::SameLine();
-    if (button("Cancelar") || (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() &&
+    if (button("Cancelar") || (escapePressed() && !ImGui::IsAnyItemActive() &&
                                !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
         done = true;
     if (existing) {

@@ -31,7 +31,7 @@ struct TimePlotData {
     std::string unit;
     int decimals = 1;
     bool fromZero = false;            // escala vertical a partir do zero
-    std::chrono::seconds step{300};   // duração que cada instante representa
+    std::chrono::seconds step{300};   // duração que cada instante representa; menos de 1 min = leitura avulsa
     std::chrono::seconds barStep{0};  // > 0: barras dessa duração, a partir de cada instante
     std::vector<std::string> details; // linha extra da dica, por instante; opcional
 };

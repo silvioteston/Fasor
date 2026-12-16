@@ -186,7 +186,7 @@ void App::drawForm() {
         }
     }
     ImGui::SameLine();
-    if (button("Cancelar") || (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() &&
+    if (button("Cancelar") || (escapePressed() && !ImGui::IsAnyItemActive() &&
                                !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)))
         done = true;
     if (!m_form.errors.empty()) {

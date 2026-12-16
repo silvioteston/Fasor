@@ -17,6 +17,7 @@ public:
     explicit App(const std::filesystem::path& dir);
 
     void frame();
+    void background(); // no lugar de frame(), com a janela minimizada
     bool wantsExit() const { return m_exit; }
     void requestExit(); // pergunta antes, se houver um datalog gravando
 
@@ -89,11 +90,21 @@ private:
         std::string error;
     };
 
+    // Aba Gráficos: a última hora, ao vivo
+    struct LiveChart {
+        int meterId = 0;
+        std::string quantity;
+        int phase = -1; // -1 = todas
+        int minutes = 5;
+        bool fit = true;
+    };
+
     void drawHeader();
     void drawList();
     void drawPending();
     void drawDetail(const Meter& meter);
     void drawLive(const Meter& meter, const MeterSnapshot& snapshot);
+    void drawLiveChart(const Meter& meter, const MeterSnapshot& snapshot);
     void drawConsumption(const Meter& meter);
     void drawHistory(const Meter& meter);
     void drawForm();
@@ -121,6 +132,7 @@ private:
     bool m_showConsumption = false; // abre o detalhe já na aba Consumo
     Form m_form;
     History m_history;
+    LiveChart m_chart;
     DatalogView m_datalog;
     DatalogForm m_datalogForm;
     bool m_askExit = false;
