@@ -141,10 +141,10 @@ cópia diária da pasta `copias`.
 Requer CMake 3.21+, um compilador C++20 e Git. As bibliotecas são baixadas pelo CMake.
 Python 3 é usado só no simulador e nos testes.
 
-No Linux, instale também os cabeçalhos gráficos (Debian e Ubuntu):
+No Linux, instale também o `pkg-config` e os cabeçalhos gráficos (Debian e Ubuntu):
 
 ```
-sudo apt install libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
+sudo apt install pkg-config libgl-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libwayland-dev libxkbcommon-dev
 ```
 
 Windows, no "Developer PowerShell" do Visual Studio 2022:
@@ -159,7 +159,7 @@ Linux:
 
 ```
 cmake -S . -B build-linux
-cmake --build build-linux
+cmake --build build-linux -j$(nproc)
 ctest --test-dir build-linux --output-on-failure
 ```
 
